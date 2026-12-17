@@ -533,7 +533,7 @@
         }
         const key = new TextDecoder().decode(out).trim();
         if (key) {
-          safeSetStorage(GEMINI_KEY_STORAGE, key);
+          unlockedKey = key;
           return key;
         }
         return null;
@@ -542,10 +542,11 @@
       }
     }
 
+    let unlockedKey = null;
+    try { window.localStorage.removeItem(GEMINI_KEY_STORAGE); } catch (_) {}
+
     function getActiveGeminiKey() {
-      const saved = safeGetStorage(GEMINI_KEY_STORAGE, "");
-      if (typeof saved === "string" && saved.trim()) return saved.trim();
-      return null;
+      return unlockedKey && unlockedKey.trim() ? unlockedKey.trim() : null;
     }
 
     function isUnlocked() {
@@ -763,6 +764,7 @@
 
       if (!SpeechRecognition) {
         setMicUI(false);
+        showError("마이크", new Error("이 브라우저는 음성 인식을 지원하지 않습니다."));
         return false;
       }
 
@@ -796,9 +798,16 @@
             if (event && (event.error === "not-allowed" || event.error === "service-not-allowed")) {
               setMicUI(false);
             }
+            if (event && event.error && event.error !== "no-speech" && event.error !== "aborted") {
+              const hint = (event.error === "not-allowed" || event.error === "service-not-allowed")
+                ? "마이크 권한이 거부되었습니다. 미리보기 창이나 http 주소에서는 마이크가 막힐 수 있으니, 브라우저에서 파일을 직접 열거나 https 주소로 접속해 주세요."
+                : "";
+              showError("음성 인식", new Error(hint ? `${event.error}\n${hint}` : event.error));
+            }
           };
-        } catch (_) {
+        } catch (err) {
           setMicUI(false);
+          showError("마이크", err);
           return false;
         }
       }
@@ -809,7 +818,8 @@
           recognition.start();
         }
         return true;
-      } catch (_) {
+      } catch (err) {
+        showError("마이크", err);
         return false;
       }
     }
@@ -827,6 +837,7 @@
     async function openCameraStream(mode, allowSpeech = true) {
       try {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showError("카메라", new Error("이 브라우저에서는 카메라를 사용할 수 없습니다. (HTTPS 연결이 필요할 수 있습니다.)"));
           return false;
         }
 
@@ -848,9 +859,10 @@
         hudOverlay.classList.add("active");
         setStatus("SCANNING");
         return true;
-      } catch (_) {
+      } catch (err) {
         stopCamera();
         setStatus(isAwake ? "AWAKE" : "STANDBY");
+        showError("카메라", err);
         return false;
       }
     }
@@ -873,7 +885,10 @@
     }
 
     function downloadLastCapture() {
-      if (!lastCapturedDataUrl) return;
+      if (!lastCapturedDataUrl) {
+        showError("저장", new Error("저장할 캡처 사진이 없습니다."));
+        return;
+      }
       try {
         const link = document.createElement("a");
         link.href = lastCapturedDataUrl;
@@ -881,7 +896,9 @@
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
-      } catch (_) {}
+      } catch (err) {
+        showError("저장", err);
+      }
     }
 
     function buildPreprocessedCrop(sourceCanvas) {
@@ -944,7 +961,10 @@
     }
 
     async function captureAndAnalyze(allowSpeech = true) {
-      if (!stream || video.readyState < 2) return;
+      if (!stream || video.readyState < 2) {
+        showError("캡처", new Error("카메라가 켜져 있지 않거나 아직 준비되지 않았습니다."));
+        return;
+      }
       if (isAnalyzing) return;
       isAnalyzing = true;
 
@@ -966,7 +986,7 @@
         setStatus("ANALYZING");
 
         if (typeof Tesseract === "undefined" || !Tesseract.recognize) {
-          throw new Error("OCR");
+          throw new Error("OCR 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.");
         }
 
         const processed = buildPreprocessedCrop(rawCanvas);
@@ -976,8 +996,11 @@
         if (cleaned) {
           resultText.textContent = cleaned;
           speak(cleaned, allowSpeech);
+        } else {
+          resultText.textContent = "글자를 인식하지 못했습니다.";
         }
-      } catch (_) {
+      } catch (err) {
+        showError("캡처/OCR", err);
       } finally {
         isAnalyzing = false;
         setStatus(isAwake ? "AWAKE" : "STANDBY");
@@ -1021,8 +1044,12 @@
         if (foundValue) {
           resultText.textContent = foundValue;
           speak(foundValue, allowSpeech);
+        } else {
+          resultText.textContent = "QR 코드 또는 바코드를 찾지 못했습니다.";
         }
-      } catch (_) {}
+      } catch (err) {
+        showError("QR 스캔", err);
+      }
     }
 
     function launchExternalApp(deepLink, webUrl) {
@@ -1043,99 +1070,10 @@
       }
     }
 
-    function handleSearchCommand(text) {
-      const ytMatch = text.match(/유튜브(?:에|에서)?\s*(.+?)\s*(?:검색(?:해줘|하기)?|찾아줘)?$/);
-      if (ytMatch && ytMatch[1] && ytMatch[1].trim() && /(검색|찾아|영상)/.test(text)) {
-        const query = ytMatch[1].replace(/검색(?:해줘|하기)?$/, "").trim();
-        if (query) {
-          const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
-          try { window.open(url, "_blank", "noopener,noreferrer"); } catch (_) {}
-          return true;
-        }
-      }
-
-      const searchMatch = text.match(/^(.+?)\s*(?:검색|찾아줘|구글\s*검색|네이버\s*검색)$/);
-      if (searchMatch && searchMatch[1] && searchMatch[1].trim()) {
-        const query = searchMatch[1].replace(/(?:구글|네이버|유튜브)(?:에|에서)?/g, "").trim();
-        if (query) {
-          const url = `https://www.google.com/search?q=${encodeURIComponent(query)}`;
-          try { window.open(url, "_blank", "noopener,noreferrer"); } catch (_) {}
-          return true;
-        }
-      }
-
-      return false;
-    }
-
-    function handleMemoryCommand(text, allowSpeech = true) {
-      const memMatch = text.match(/^(?:기억해|학습)\s*[:：]?\s*(.+)$/);
-      if (memMatch && memMatch[1].trim()) {
-        const item = memMatch[1].trim();
-        const list = loadMemories();
-        list.push({ text: item, at: new Date().toISOString() });
-        saveMemories(list);
-        resultText.textContent = item;
-        speak(item, allowSpeech);
-        return true;
-      }
-
-      if (text === "기억" || text === "목록" || text === "기억 목록") {
-        const list = loadMemories();
-        const summary = list.map((m, idx) => `${idx + 1}. ${m.text}`).join(" / ");
-        resultText.textContent = summary;
-        speak(summary, allowSpeech);
-        return true;
-      }
-
-      if (text === "기억 삭제" || text === "기억 지우기") {
-        saveMemories([]);
-        resultText.textContent = "";
-        return true;
-      }
-
-      return false;
-    }
-
-    function handleTodoCommand(text, allowSpeech = true) {
-      const addMatch = text.match(/^할\s*일\s*추가\s*[:：]?\s*(.+)$/);
-      if (addMatch && addMatch[1].trim()) {
-        const task = addMatch[1].trim();
-        const todos = loadTodos();
-        todos.push({ text: task, done: false });
-        saveTodos(todos);
-        resultText.textContent = task;
-        speak(task, allowSpeech);
-        return true;
-      }
-
-      if (/^할\s*일\s*목록$|^할\s*일$/.test(text)) {
-        const todos = loadTodos();
-        const summary = todos.map((t, i) => `${i + 1}.${t.done ? "[완료]" : "[ ]"} ${t.text}`).join(" / ");
-        resultText.textContent = summary;
-        speak(summary, allowSpeech);
-        return true;
-      }
-
-      const doneMatch = text.match(/^완료\s*(\d+)$/);
-      if (doneMatch) {
-        const idx = parseInt(doneMatch[1], 10) - 1;
-        const todos = loadTodos();
-        if (idx >= 0 && idx < todos.length) {
-          todos[idx].done = true;
-          saveTodos(todos);
-          resultText.textContent = todos[idx].text;
-          speak(todos[idx].text, allowSpeech);
-        }
-        return true;
-      }
-
-      if (/^할\s*일\s*삭제$|^할\s*일\s*초기화$/.test(text)) {
-        saveTodos([]);
-        resultText.textContent = "";
-        return true;
-      }
-
-      return false;
+    function showError(label, err) {
+      const detail = err && err.message ? err.message : String(err);
+      resultText.textContent = `오류 [${label}]\n${detail}`;
+      try { console.error(label, err); } catch (_) {}
     }
 
     function formatRemainingSeconds(remainingMs) {
@@ -1154,241 +1092,261 @@
       return `${totalSec}초`;
     }
 
-    function handleTimerCommand(text, allowSpeech = true) {
-      if (/(타이머\s*취소|알람\s*취소|타이머\s*중지|타이머\s*끄기)/.test(text)) {
-        clearTimerDisplay();
-        const msg = "타이머를 취소했어.";
-        resultText.textContent = msg;
-        speak(msg, allowSpeech);
-        return true;
-      }
-
-      const timerMatch = text.match(/(\d+)\s*(시간|분|초)\s*(?:뒤에?\s*알려줘|타이머|알람)?/);
-      if (timerMatch && /(타이머|알람|알려줘)/.test(text)) {
-        const value = parseInt(timerMatch[1], 10);
-        const unit = timerMatch[2];
-        const ms = unit === "시간" ? value * 3600000 : unit === "분" ? value * 60000 : value * 1000;
-        if (ms <= 0) return false;
-
-        clearTimerDisplay();
-        activeTimerEndAt = Date.now() + ms;
-        updateArcCoreDisplay(formatRemainingSeconds(ms), true);
-
-        activeTimerIntervalId = setInterval(() => {
-          const rem = activeTimerEndAt - Date.now();
-          if (rem <= 0) {
-            clearInterval(activeTimerIntervalId);
-            activeTimerIntervalId = null;
-            updateArcCoreDisplay("0초", true);
-            return;
-          }
-          updateArcCoreDisplay(formatRemainingSeconds(rem), true);
-        }, 250);
-
-        activeTimerId = setTimeout(() => {
-          clearTimerDisplay();
-          playBeep();
-          const doneMsg = `${value}${unit} 타이머가 끝났어.`;
-          resultText.textContent = doneMsg;
-          speak(doneMsg, true);
-        }, ms);
-
-        const msg = `${value}${unit} 타이머를 시작할게.`;
-        resultText.textContent = msg;
-        speak(msg, allowSpeech);
-        return true;
-      }
-
-      return false;
+    function formatDurationKo(totalSec) {
+      const h = Math.floor(totalSec / 3600);
+      const m = Math.floor((totalSec % 3600) / 60);
+      const s = totalSec % 60;
+      const parts = [];
+      if (h) parts.push(`${h}시간`);
+      if (m) parts.push(`${m}분`);
+      if (s || parts.length === 0) parts.push(`${s}초`);
+      return parts.join(" ");
     }
 
-    function handleTimeDateBattery(text, allowSpeech = true) {
-      if (/(몇\s*시|현재\s*시간|지금\s*시간)/.test(text)) {
-        const timeStr = new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-        resultText.textContent = timeStr;
-        speak(timeStr, allowSpeech);
-        return true;
+    function startTimer(totalSec, allowSpeech = true) {
+      const sec = Math.round(Number(totalSec));
+      if (!Number.isFinite(sec) || sec <= 0) {
+        throw new Error("타이머 시간이 올바르지 않습니다.");
       }
+      const ms = sec * 1000;
+      clearTimerDisplay();
+      activeTimerEndAt = Date.now() + ms;
+      updateArcCoreDisplay(formatRemainingSeconds(ms), true);
 
-      if (/(오늘\s*날짜|며칠|무슨\s*요일|날짜\s*알려)/.test(text)) {
-        const dateStr = new Date().toLocaleDateString("ko-KR", { year: "numeric", month: "long", day: "numeric", weekday: "long" });
-        resultText.textContent = dateStr;
-        speak(dateStr, allowSpeech);
-        return true;
-      }
-
-      if (text.includes("배터리")) {
-        try {
-          if (navigator.getBattery) {
-            navigator.getBattery().then((battery) => {
-              const pct = `${Math.round(battery.level * 100)}%`;
-              resultText.textContent = pct;
-              speak(pct, allowSpeech);
-            }).catch(() => {});
-            return true;
-          }
-        } catch (_) {}
-        return true;
-      }
-
-      return false;
-    }
-
-    function handleCalculatorAndUnit(text, allowSpeech = true) {
-      const numMatch = text.match(/(-?\d+(?:\.\d+)?)\s*(달러|cm|센티|센티미터|kg|킬로|킬로그램|섭씨|도)/i);
-      if (numMatch) {
-        const n = parseFloat(numMatch[1]);
-        const unit = numMatch[2].toLowerCase();
-        let out = null;
-        if (unit === "달러") {
-          out = `${Math.round(n * 1380).toLocaleString()}원`;
-        } else if (unit === "cm" || unit.startsWith("센티")) {
-          out = `${(n / 2.54).toFixed(2)}in / ${(n / 100).toFixed(2)}m`;
-        } else if (unit === "kg" || unit.startsWith("킬로")) {
-          out = `${(n * 2.20462).toFixed(2)}lb`;
-        } else if (unit === "섭씨" || unit === "도") {
-          if (/(화씨|변환|얼마)/.test(text)) {
-            out = `${(n * 9 / 5 + 32).toFixed(1)}°F`;
-          }
+      activeTimerIntervalId = setInterval(() => {
+        const rem = activeTimerEndAt - Date.now();
+        if (rem <= 0) {
+          clearInterval(activeTimerIntervalId);
+          activeTimerIntervalId = null;
+          updateArcCoreDisplay("0초", true);
+          return;
         }
-        if (out) {
-          resultText.textContent = out;
-          speak(out, allowSpeech);
-          return true;
-        }
-      }
+        updateArcCoreDisplay(formatRemainingSeconds(rem), true);
+      }, 250);
 
-      const expr = text
-        .replace(/곱하기|x|×/gi, "*")
-        .replace(/나누기|÷/gi, "/")
-        .replace(/더하기/g, "+")
-        .replace(/빼기/g, "-")
-        .replace(/[^0-9+\-*/().\s]/g, "")
-        .trim();
-
-      if (expr && /^[0-9().\s]+[+\-*/][0-9+\-*/().\s]+$/.test(expr)) {
-        try {
-          const val = Function(`"use strict"; return (${expr});`)();
-          if (typeof val === "number" && Number.isFinite(val)) {
-            const formatted = Number.isInteger(val) ? val.toLocaleString() : Number(val.toFixed(4)).toString();
-            resultText.textContent = formatted;
-            speak(formatted, allowSpeech);
-            return true;
-          }
-        } catch (_) {}
-      }
-
-      return false;
+      activeTimerId = setTimeout(() => {
+        clearTimerDisplay();
+        playBeep();
+        const doneMsg = `${formatDurationKo(sec)} 타이머가 끝났습니다.`;
+        resultText.textContent = doneMsg;
+        speak(doneMsg, true);
+      }, ms);
     }
 
-    function handleFilterCommand(text) {
-      if (text.includes("흑백 필터") || text === "흑백") {
-        video.style.filter = "grayscale(1) contrast(1.15)";
-        return true;
+    function openUrl(url) {
+      const w = window.open(url, "_blank", "noopener,noreferrer");
+      if (!w) {
+        throw new Error("팝업이 차단되어 페이지를 열 수 없습니다. 브라우저에서 팝업을 허용해 주세요.");
       }
-      if (text.includes("반전 필터") || text === "반전") {
-        video.style.filter = "invert(1) contrast(1.1)";
-        return true;
-      }
-      if (text.includes("야간 필터")) {
-        video.style.filter = "brightness(1.35) contrast(1.25) saturate(0.7) hue-rotate(85deg)";
-        return true;
-      }
-      if (text.includes("필터 해제") || text.includes("필터 끄기") || text.includes("원본 필터")) {
-        video.style.filter = "contrast(1.08) saturate(0.88) hue-rotate(12deg)";
-        return true;
-      }
-      return false;
-    }
-
-    function handleNightMode(text) {
-      if (text.includes("야간 모드 해제") || text.includes("야간모드 해제") || text === "밝게" || text.includes("기본 화면")) {
-        document.body.style.filter = "";
-        return true;
-      }
-      if (text.includes("야간 모드") || text.includes("야간모드") || text.includes("눈 보호")) {
-        document.body.style.filter = "brightness(0.72) sepia(0.18)";
-        return true;
-      }
-      return false;
     }
 
     const miyoeContext = {
       history: []
     };
 
-    function learnFromInput(rawText) {
-      const text = rawText.trim();
-      const facts = loadFacts();
+    async function executeAction(action, allowSpeech = true) {
+      if (!action || typeof action.type !== "string") return;
 
-      const nameMatch = text.match(/내\s*이름은\s*([가-힣a-zA-Z0-9]+)(?:야|이야|예요|이에요|입니다|라고\s*해)?/);
-      if (nameMatch && nameMatch[1]) {
-        facts["내 이름"] = nameMatch[1].trim();
-        saveFacts(facts);
-      }
+      switch (action.type) {
+        case "wake":
+          wakeMiyoe(allowSpeech);
+          break;
 
-      const kvMatch = text.match(/^([가-힣a-zA-Z0-9\s]{1,16}?)(?:은|는)\s+(.+?)(?:야|이야|이다|예요|이에요|입니다)\.?$/);
-      if (kvMatch) {
-        const key = kvMatch[1].trim();
-        const val = kvMatch[2].trim();
-        const ignoreKeys = ["나", "너", "그", "이", "오늘", "지금", "여기", "거기", "왜", "뭐", "무슨", "어디"];
-        if (key && val && !ignoreKeys.includes(key) && !/[?？]/.test(text) && val.length <= 40) {
+        case "sleep":
+          stopMic(true, allowSpeech);
+          break;
+
+        case "camera_on":
+          await startScan(allowSpeech);
+          break;
+
+        case "camera_off":
+          stopCamera();
+          setStatus(isAwake ? "AWAKE" : "STANDBY");
+          break;
+
+        case "camera_switch":
+          if (!stream) throw new Error("카메라가 켜져 있지 않아 전환할 수 없습니다.");
+          await switchCamera(allowSpeech);
+          break;
+
+        case "qr_scan":
+          await handleQrScan(allowSpeech);
+          break;
+
+        case "capture":
+          await captureAndAnalyze(allowSpeech);
+          break;
+
+        case "download":
+          downloadLastCapture();
+          break;
+
+        case "open_app": {
+          const app = String(action.app || "").toLowerCase();
+          if (app === "instagram") {
+            launchExternalApp("instagram://app", "https://www.instagram.com/");
+          } else if (app === "youtube") {
+            launchExternalApp("vnd.youtube://", "https://www.youtube.com/");
+          } else if (app === "kakaotalk") {
+            launchExternalApp("kakaotalk://", "https://www.kakaocorp.com/page/service/service/KakaoTalk");
+          } else {
+            throw new Error(`지원하지 않는 앱입니다: ${action.app}`);
+          }
+          break;
+        }
+
+        case "search": {
+          const query = String(action.query || "").trim();
+          if (!query) throw new Error("검색어가 비어 있습니다.");
+          const site = String(action.site || "google").toLowerCase();
+          const url = site === "youtube"
+            ? `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`
+            : `https://www.google.com/search?q=${encodeURIComponent(query)}`;
+          openUrl(url);
+          break;
+        }
+
+        case "memory_add": {
+          const item = String(action.text || "").trim();
+          if (!item) throw new Error("저장할 기억 내용이 비어 있습니다.");
+          const list = loadMemories();
+          list.push({ text: item, at: new Date().toISOString() });
+          saveMemories(list);
+          break;
+        }
+
+        case "memory_clear":
+          saveMemories([]);
+          break;
+
+        case "fact_set": {
+          const key = String(action.key || "").trim();
+          const val = String(action.value || "").trim();
+          if (!key || !val) throw new Error("저장할 정보가 올바르지 않습니다.");
+          const facts = loadFacts();
           facts[key] = val;
           saveFacts(facts);
+          break;
         }
+
+        case "todo_add": {
+          const task = String(action.text || "").trim();
+          if (!task) throw new Error("추가할 할 일 내용이 비어 있습니다.");
+          const todos = loadTodos();
+          todos.push({ text: task, done: false });
+          saveTodos(todos);
+          break;
+        }
+
+        case "todo_done": {
+          const idx = parseInt(action.index, 10) - 1;
+          const todos = loadTodos();
+          if (!(idx >= 0 && idx < todos.length)) {
+            throw new Error(`${action.index}번 할 일이 없습니다.`);
+          }
+          todos[idx].done = true;
+          saveTodos(todos);
+          break;
+        }
+
+        case "todo_clear":
+          saveTodos([]);
+          break;
+
+        case "timer_start":
+          startTimer(action.seconds, allowSpeech);
+          break;
+
+        case "timer_cancel":
+          clearTimerDisplay();
+          break;
+
+        case "camera_filter": {
+          const f = String(action.filter || "none");
+          const filters = {
+            grayscale: "grayscale(1) contrast(1.15)",
+            invert: "invert(1) contrast(1.1)",
+            night: "brightness(1.35) contrast(1.25) saturate(0.7) hue-rotate(85deg)",
+            none: "contrast(1.08) saturate(0.88) hue-rotate(12deg)"
+          };
+          if (!(f in filters)) throw new Error(`지원하지 않는 필터입니다: ${f}`);
+          video.style.filter = filters[f];
+          break;
+        }
+
+        case "night_mode":
+          document.body.style.filter = action.on ? "brightness(0.72) sepia(0.18)" : "";
+          break;
+
+        case "battery": {
+          if (!navigator.getBattery) {
+            throw new Error("이 브라우저는 배터리 정보를 지원하지 않습니다.");
+          }
+          const battery = await navigator.getBattery();
+          const pct = Math.round(battery.level * 100);
+          resultText.textContent = `배터리 잔량은 ${pct}%입니다.`;
+          speak(`배터리 잔량은 ${pct}퍼센트입니다.`, allowSpeech);
+          break;
+        }
+
+        default:
+          throw new Error(`알 수 없는 동작입니다: ${action.type}`);
       }
     }
 
-    function buildQuickReply(rawText) {
-      const text = rawText.trim();
-      const facts = loadFacts();
-      const userName = facts["내 이름"] || "";
-
-      if (/(너 이름|이름이 뭐|이름 뭐야|누구야|너 누구|미여애 뜻)/.test(text)) {
-        return "나는 미여애(MIYOE)야. 나의 무한한 그리움, 영원한 하나뿐인 사람이라는 뜻이야.";
+    function parseAiJson(raw) {
+      const cleaned = String(raw || "")
+        .trim()
+        .replace(/^```(?:json)?\s*/i, "")
+        .replace(/\s*```$/, "");
+      try {
+        const obj = JSON.parse(cleaned);
+        const actions = Array.isArray(obj.actions) ? obj.actions : (obj.action ? [obj.action] : []);
+        return { reply: String(obj.reply || "").trim(), actions };
+      } catch (_) {
+        return { reply: String(raw || "").trim(), actions: [] };
       }
-      if (/(안녕|하이|반가워|왔어|나 왔어)/.test(text)) {
-        return userName ? `안녕 ${userName}, 오늘 어때?` : "안녕, 오늘 어때?";
-      }
-      if (/(뭐해|뭐 하고 있어|잘 지내|어때)/.test(text)) {
-        return "여기서 네 말 들을 준비하고 있었어.";
-      }
-      if (/(슬퍼|우울|속상|힘들어|외로워)/.test(text)) {
-        return "괜찮아, 천천히 말해줘.";
-      }
-      if (/(피곤|지쳐|졸려)/.test(text)) {
-        return "오늘 고생 많았어. 잠깐 쉬어.";
-      }
-      if (/(기뻐|행복|신나|기분 좋)/.test(text)) {
-        return "좋네. 무슨 일 있었어?";
-      }
-      return null;
     }
 
     async function askAI(rawText) {
       const text = rawText.trim();
       const apiKey = getActiveGeminiKey();
       if (!apiKey) {
-        return "암호를 입력해주세요";
-      }
-
-      const quick = buildQuickReply(text);
-      if (quick) {
-        learnFromInput(text);
-        miyoeContext.history.push({ role: "user", text }, { role: "bot", text: quick });
-        if (miyoeContext.history.length > 12) miyoeContext.history.splice(0, 2);
-        return quick;
+        throw new Error("암호를 입력해 주세요.");
       }
 
       const facts = loadFacts();
-      const memories = loadMemories().slice(-8).map((m) => m.text);
-      const todos = loadTodos().map((t) => `${t.done ? "[완료]" : "[ ]"} ${t.text}`);
+      const memories = loadMemories().slice(-30).map((m) => m.text);
+      const todos = loadTodos().map((t, i) => `${i + 1}.${t.done ? "[완료]" : "[ ]"} ${t.text}`);
+      const nowStr = new Date().toLocaleString("ko-KR", { dateStyle: "full", timeStyle: "medium" });
+
       const systemPrompt = [
-        "너는 MIYOE(미여애, My Infinite Yearning, One Eternal)야.",
-        "일상 대화와 질문에 짧고 자연스럽고 차분하게 한국어로 답해.",
+        "너는 MIYOE(미여애, My Infinite Yearning, One Eternal)라는 음성/텍스트 비서 앱이야.",
+        "사용자가 하는 모든 말은 너에게 전달돼. 대화, 질문, 계산, 단위 변환, 시간·날짜 질문, 앱 제어 요청 등 무엇이든 네가 직접 판단해서 처리해.",
+        "말투: 반드시 존댓말(합니다/해요체)로 답하고 반말은 절대 쓰지 마. 짧고 자연스럽고 차분하게 답해.",
+        "반드시 아래 JSON 형식으로만 응답해. JSON 밖의 글자는 쓰지 마.",
+        '{"reply":"사용자에게 보여주고 읽어줄 답변","actions":[{"type":"...", ...}]}',
+        "수행할 동작이 없으면 actions는 빈 배열로 둬. 동작이 필요하면 reply에 하려는 일을 짧게 존댓말로 알려줘.",
+        "사용 가능한 동작(type):",
+        '- wake: 깨우기(마이크 켜기) / sleep: 종료·마이크 끄기',
+        '- camera_on: 카메라(스캔) 켜기 / camera_off: 카메라 끄기 / camera_switch: 전면·후면 전환',
+        '- qr_scan: QR·바코드 읽기 / capture: 사진 캡처 후 글자 인식 / download: 마지막 캡처 사진 저장',
+        '- open_app: {"app":"instagram|youtube|kakaotalk"}',
+        '- search: {"query":"검색어","site":"google|youtube"}',
+        '- memory_add: {"text":"기억할 내용"} / memory_clear: 기억 전체 삭제',
+        '- fact_set: {"key":"예: 내 이름","value":"값"} (사용자에 대한 사실 저장)',
+        '- todo_add: {"text":"할 일"} / todo_done: {"index":번호(1부터)} / todo_clear: 할 일 전체 삭제',
+        '- timer_start: {"seconds":초 단위 정수} / timer_cancel: 타이머 취소',
+        '- camera_filter: {"filter":"grayscale|invert|night|none"}',
+        '- night_mode: {"on":true|false}',
+        '- battery: 배터리 잔량 확인(reply는 짧게 "확인하겠습니다" 정도로)',
+        "시간, 날짜, 계산, 환율·단위 변환, 저장된 기억/할 일 목록 읽어주기는 동작 없이 reply에서 직접 답해.",
+        "현재 시각: " + nowStr,
         "저장된 사실: " + JSON.stringify(facts),
         "저장된 기억: " + (memories.length ? memories.join(" / ") : "없음"),
-        "할 일 목록: " + (todos.length ? todos.join(" / ") : "없음")
+        "할 일 목록: " + (todos.length ? todos.join(" / ") : "없음"),
+        "카메라 상태: " + (stream ? "켜짐" : "꺼짐")
       ].join("\n");
 
       const contents = miyoeContext.history.slice(-6).map((item) => ({
@@ -1397,47 +1355,71 @@
       }));
       contents.push({ role: "user", parts: [{ text }] });
 
-      const endpoints = [
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent?key=${encodeURIComponent(apiKey)}`
-      ];
+      const models = ["gemini-4-hydrogen", "gemini-2.5-flash"];
+      const errors = [];
 
-      for (const endpoint of endpoints) {
+      for (const model of models) {
+        let timeoutId = null;
+        const timeoutPromise = new Promise((_, reject) => {
+          timeoutId = setTimeout(() => reject(new Error("응답 시간 초과(20초)")), 20000);
+        });
         try {
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 3500);
-          const res = await fetch(endpoint, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            signal: controller.signal,
-            body: JSON.stringify({
-              systemInstruction: { parts: [{ text: systemPrompt }] },
-              contents
-            })
-          });
-          clearTimeout(timeoutId);
+          const res = await Promise.race([timeoutPromise, fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "x-goog-api-key": apiKey
+              },
+              body: JSON.stringify({
+                systemInstruction: { parts: [{ text: systemPrompt }] },
+                contents,
+                generationConfig: { responseMimeType: "application/json" }
+              })
+            }
+          )]);
 
-          if (!res.ok) continue;
+          if (!res.ok) {
+            let detail = res.statusText || "";
+            try {
+              const errJson = await res.json();
+              detail = errJson && errJson.error && errJson.error.message
+                ? errJson.error.message
+                : JSON.stringify(errJson);
+            } catch (_) {}
+            errors.push(`${model}: HTTP ${res.status} ${detail}`.trim());
+            continue;
+          }
 
           const data = await res.json();
-          const candidateText = data &&
-            data.candidates &&
-            data.candidates[0] &&
-            data.candidates[0].content &&
-            Array.isArray(data.candidates[0].content.parts)
-              ? data.candidates[0].content.parts.map((p) => p.text || "").join("").trim()
-              : "";
+          const cand = data && data.candidates && data.candidates[0];
+          const candidateText = cand && cand.content && Array.isArray(cand.content.parts)
+            ? cand.content.parts.map((p) => p.text || "").join("").trim()
+            : "";
 
-          if (!candidateText) continue;
+          if (!candidateText) {
+            const reason =
+              (data && data.promptFeedback && data.promptFeedback.blockReason) ||
+              (cand && cand.finishReason) ||
+              "빈 응답";
+            errors.push(`${model}: 응답이 비어 있습니다 (${reason})`);
+            continue;
+          }
 
-          learnFromInput(text);
-          miyoeContext.history.push({ role: "user", text }, { role: "bot", text: candidateText });
+          const parsed = parseAiJson(candidateText);
+          miyoeContext.history.push({ role: "user", text }, { role: "bot", text: parsed.reply || candidateText });
           if (miyoeContext.history.length > 12) miyoeContext.history.splice(0, 2);
-          return candidateText;
-        } catch (_) {}
+          return parsed;
+        } catch (err) {
+          const msg = (err && err.message) || String(err);
+          errors.push(`${model}: ${msg}`);
+        } finally {
+          clearTimeout(timeoutId);
+        }
       }
 
-      return "지금 연결이 늦어서 다시 한 번만 말해줘.";
+      throw new Error(errors.join("\n"));
     }
 
     async function handleCommand(rawText, sourceLabel = "입력", allowSpeech = true) {
@@ -1446,105 +1428,40 @@
 
       heardText.textContent = text;
 
-      if (text.trim().toLowerCase() === UNLOCK_KEYWORD) {
-        const unlocked = unlockBundledKey(text);
-        if (unlocked) {
-          wakeMiyoe(allowSpeech);
-          const msg = "암호 확인. 미여애 깨어났어.";
+      try {
+        if (text.toLowerCase() === UNLOCK_KEYWORD) {
+          const unlocked = unlockBundledKey(text);
+          if (!unlocked) throw new Error("암호 처리에 실패했습니다.");
+          const msg = "암호가 확인되었습니다. 미여애가 깨어났습니다.";
           resultText.textContent = msg;
           speak(msg, allowSpeech);
+          wakeMiyoe(allowSpeech);
+          return;
         }
-        return;
-      }
 
-      if (!isUnlocked()) {
-        resultText.textContent = "암호를 입력해주세요";
-        speak("암호를 입력해주세요", allowSpeech);
-        return;
-      }
+        if (!isUnlocked()) {
+          const msg = "암호가 올바르지 않습니다.";
+          resultText.textContent = msg;
+          speak(msg, allowSpeech);
+          return;
+        }
 
-      if (text.includes("미여애") || text.includes("미요에")) {
-        wakeMiyoe(allowSpeech);
-        const msg = "응, 여기 있어.";
-        resultText.textContent = msg;
-        speak(msg, allowSpeech);
-        return;
-      }
+        const { reply, actions } = await askAI(text);
 
-      if (text.includes("바이") || text.includes("턴 오프") || text.includes("턴오프")) {
-        stopMic(true, allowSpeech);
-        const msg = "잘 가. 또 불러줘.";
-        resultText.textContent = msg;
-        speak(msg, allowSpeech);
-        return;
-      }
+        if (reply) {
+          resultText.textContent = reply;
+          speak(reply, allowSpeech);
+        }
 
-      if (
-        text.includes("스캔 종료") ||
-        text.includes("카메라 끄기") ||
-        text.includes("스캔 끄기") ||
-        text.includes("카메라 오프") ||
-        text.includes("카메라오프") ||
-        text.includes("카메라 꺼")
-      ) {
-        stopCamera();
-        setStatus(isAwake ? "AWAKE" : "STANDBY");
-        return;
-      }
-
-      if (text.includes("스위치") || text.includes("카메라 전환") || text.includes("전면") || text.includes("후면")) {
-        switchCamera(allowSpeech);
-        return;
-      }
-
-      if (/(QR\s*스캔|큐알\s*스캔|바코드\s*스캔)/i.test(text)) {
-        handleQrScan(allowSpeech);
-        return;
-      }
-
-      if (text.includes("스캔")) {
-        startScan(allowSpeech);
-        return;
-      }
-
-      if (text.includes("캡쳐") || text.includes("캡처")) {
-        captureAndAnalyze(allowSpeech);
-        return;
-      }
-
-      if (text.includes("다운로드") || text.includes("저장")) {
-        downloadLastCapture();
-        return;
-      }
-
-      if (text.includes("인스타그램") || text.includes("인스타")) {
-        launchExternalApp("instagram://app", "https://www.instagram.com/");
-        return;
-      }
-
-      if (text.includes("유튜브") && !/(검색|찾아|영상)/.test(text)) {
-        launchExternalApp("vnd.youtube://", "https://www.youtube.com/");
-        return;
-      }
-
-      if (text.includes("카톡") || text.includes("카카오톡")) {
-        launchExternalApp("kakaotalk://", "https://www.kakaocorp.com/page/service/service/KakaoTalk");
-        return;
-      }
-
-      if (handleSearchCommand(text)) return;
-      if (handleMemoryCommand(text, allowSpeech)) return;
-      if (handleNightMode(text)) return;
-      if (handleFilterCommand(text)) return;
-      if (handleTodoCommand(text, allowSpeech)) return;
-      if (handleTimerCommand(text, allowSpeech)) return;
-      if (handleTimeDateBattery(text, allowSpeech)) return;
-      if (handleCalculatorAndUnit(text, allowSpeech)) return;
-
-      const reply = await askAI(text);
-      if (reply) {
-        resultText.textContent = reply;
-        speak(reply, allowSpeech);
+        for (const action of actions) {
+          try {
+            await executeAction(action, allowSpeech);
+          } catch (err) {
+            showError(`동작: ${action && action.type}`, err);
+          }
+        }
+      } catch (err) {
+        showError("AI", err);
       }
     }
 
@@ -1558,15 +1475,15 @@
     if (btnStart) {
       btnStart.addEventListener("click", () => {
         if (!isUnlocked()) {
-          resultText.textContent = "암호를 입력해주세요";
-          speak("암호를 입력해주세요", true);
+          resultText.textContent = "암호를 입력해 주세요.";
+          speak("암호를 입력해 주세요.", true);
           if (commandInput) commandInput.focus();
           return;
         }
-        wakeMiyoe(true);
-        const msg = "시작할게. 편하게 말해줘.";
+        const msg = "시작하겠습니다. 편하게 말씀해 주세요.";
         resultText.textContent = msg;
         speak(msg, true);
+        wakeMiyoe(true);
       });
     }
 
@@ -1587,6 +1504,13 @@
         downloadLastCapture();
       });
     }
+
+    window.addEventListener("error", (e) => {
+      showError("스크립트", e.error || new Error(e.message));
+    });
+    window.addEventListener("unhandledrejection", (e) => {
+      showError("처리되지 않은 오류", e.reason || new Error("알 수 없는 오류"));
+    });
   </script>
 </body>
 </html>
