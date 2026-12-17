@@ -130,7 +130,7 @@
 
     .viewport.speaking {
       border-color: #9efaff;
-      box-shadow: 0 0 34px rgba(0, 240, 255, 0.34);
+      box-shadow: 0 0 28px rgba(0, 240, 255, 0.24);
     }
 
     video {
@@ -169,12 +169,12 @@
       align-items: center;
       justify-content: center;
       animation: spin 10s linear infinite;
-      transition: transform 0.2s ease, border-color 0.2s ease;
+      transition: border-color 0.25s ease, box-shadow 0.25s ease;
     }
 
     .arc-ring.speaking {
-      border-color: #b8fcff;
-      animation: spin 4.2s linear infinite, ringPulse 0.75s ease-in-out infinite alternate;
+      border-color: #9efaff;
+      box-shadow: 0 0 18px rgba(0, 240, 255, 0.42);
     }
 
     .arc-core {
@@ -193,7 +193,7 @@
       letter-spacing: 1px;
       color: #c8fdff;
       animation: spinReverse 10s linear infinite;
-      transition: transform 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+      transition: background 0.25s ease, box-shadow 0.25s ease, color 0.25s ease;
     }
 
     .arc-core.timer-active {
@@ -205,9 +205,9 @@
     }
 
     .arc-core.speaking {
-      animation: spinReverse 4.2s linear infinite, coreBounce 0.55s ease-in-out infinite alternate;
-      background: rgba(0, 240, 255, 0.22);
-      box-shadow: 0 0 24px rgba(0, 240, 255, 0.55);
+      background: rgba(0, 240, 255, 0.16);
+      box-shadow: 0 0 16px rgba(0, 240, 255, 0.45);
+      color: #e6ffff;
     }
 
     @keyframes spin {
@@ -215,14 +215,6 @@
     }
     @keyframes spinReverse {
       to { transform: rotate(-360deg); }
-    }
-    @keyframes ringPulse {
-      0% { box-shadow: 0 0 8px rgba(0, 240, 255, 0.25); }
-      100% { box-shadow: 0 0 24px rgba(158, 250, 255, 0.65); }
-    }
-    @keyframes coreBounce {
-      0% { transform: rotate(-180deg) scale(0.96); }
-      100% { transform: rotate(-360deg) scale(1.08); }
     }
 
     .start-btn {
@@ -342,7 +334,7 @@
 
     .panel.speaking {
       border-color: #9efaff;
-      box-shadow: 0 0 20px rgba(0, 240, 255, 0.28);
+      box-shadow: 0 0 18px rgba(0, 240, 255, 0.22);
     }
 
     .panel-label {
@@ -654,43 +646,18 @@
       safeSetStorage(FACTS_STORAGE_KEY, facts && typeof facts === "object" ? facts : {});
     }
 
-    function makeLivelySpeech(rawText) {
-      const clean = String(rawText || "").replace(/\s+/g, " ").trim();
-      if (!clean) return { spokenText: "", pitch: 1.08, rate: 1.06 };
-
-      let pitch = 1.08;
-      let rate = 1.06;
-
-      if (/[!！]/.test(clean) || /(좋아|최고|신나|반가워|대박|안녕|알겠어|완료)/.test(clean)) {
-        pitch = 1.18;
-        rate = 1.12;
-      } else if (/[?？]/.test(clean) || /(뭐|어때|왜|누구|언제|어디)/.test(clean)) {
-        pitch = 1.14;
-        rate = 1.04;
-      } else if (/(쉬어|괜찮아|잘 자|피곤|슬퍼|힘들)/.test(clean)) {
-        pitch = 1.02;
-        rate = 0.98;
-      }
-
-      const spokenText = clean
-        .replace(/([.!?…])\s+/g, "$1, ")
-        .replace(/\s*\/\s*/g, ", ");
-
-      return { spokenText, pitch, rate };
-    }
-
     function speak(text, allowSpeech = true) {
       if (!allowSpeech) return;
       try {
         if (!("speechSynthesis" in window) || !window.speechSynthesis) return;
-        const { spokenText, pitch, rate } = makeLivelySpeech(text);
-        if (!spokenText) return;
+        const clean = String(text || "").replace(/\s+/g, " ").trim();
+        if (!clean) return;
 
         window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(spokenText);
+        const utter = new SpeechSynthesisUtterance(clean);
         utter.lang = "ko-KR";
-        utter.pitch = pitch;
-        utter.rate = rate;
+        utter.pitch = 1.03;
+        utter.rate = 1.02;
         utter.volume = 1.0;
 
         try {
@@ -1190,7 +1157,7 @@
     function handleTimerCommand(text, allowSpeech = true) {
       if (/(타이머\s*취소|알람\s*취소|타이머\s*중지|타이머\s*끄기)/.test(text)) {
         clearTimerDisplay();
-        const msg = "타이머 취소!";
+        const msg = "타이머를 취소했어.";
         resultText.textContent = msg;
         speak(msg, allowSpeech);
         return true;
@@ -1221,12 +1188,12 @@
         activeTimerId = setTimeout(() => {
           clearTimerDisplay();
           playBeep();
-          const doneMsg = `${value}${unit} 끝!`;
+          const doneMsg = `${value}${unit} 타이머가 끝났어.`;
           resultText.textContent = doneMsg;
           speak(doneMsg, true);
         }, ms);
 
-        const msg = `${value}${unit} 타이머 시작!`;
+        const msg = `${value}${unit} 타이머를 시작할게.`;
         resultText.textContent = msg;
         speak(msg, allowSpeech);
         return true;
@@ -1346,50 +1313,9 @@
       return false;
     }
 
-    function recallFromMemory(text) {
-      const list = loadMemories();
-      if (list.length === 0) return null;
-
-      const cleanedQuery = text.replace(/(뭐야|뭐예요|기억나|기억나니|알아|어딨어|\?)/g, "").trim();
-      if (!cleanedQuery) return null;
-
-      const tokens = cleanedQuery.split(/\s+/).filter((t) => t.length >= 2);
-      const matched = list.find((m) => {
-        if (m.text.includes(cleanedQuery)) return true;
-        return tokens.some((tok) => m.text.includes(tok));
-      });
-
-      return matched ? matched.text : null;
-    }
-
     const miyoeContext = {
-      history: [],
-      lastTopic: null,
-      lastMood: null,
-      lastEntity: null,
-      turnCount: 0
+      history: []
     };
-
-    function pickRandom(arr) {
-      return arr[Math.floor(Math.random() * arr.length)];
-    }
-
-    function extractBigrams(str) {
-      const clean = str.replace(/\s+/g, "");
-      const set = new Set();
-      for (let i = 0; i < clean.length - 1; i++) {
-        set.add(clean.slice(i, i + 2));
-      }
-      return set;
-    }
-
-    function normalizeKorean(text) {
-      return text
-        .toLowerCase()
-        .replace(/[~!@#$%^&*()_+=\[\]{};'\",.<>?/\\|`-]/g, " ")
-        .replace(/\s+/g, " ")
-        .trim();
-    }
 
     function learnFromInput(rawText) {
       const text = rawText.trim();
@@ -1397,12 +1323,8 @@
 
       const nameMatch = text.match(/내\s*이름은\s*([가-힣a-zA-Z0-9]+)(?:야|이야|예요|이에요|입니다|라고\s*해)?/);
       if (nameMatch && nameMatch[1]) {
-        const name = nameMatch[1].trim();
-        facts["내 이름"] = name;
+        facts["내 이름"] = nameMatch[1].trim();
         saveFacts(facts);
-        miyoeContext.lastTopic = "fact_learned";
-        miyoeContext.lastEntity = name;
-        return name;
       }
 
       const kvMatch = text.match(/^([가-힣a-zA-Z0-9\s]{1,16}?)(?:은|는)\s+(.+?)(?:야|이야|이다|예요|이에요|입니다)\.?$/);
@@ -1413,181 +1335,49 @@
         if (key && val && !ignoreKeys.includes(key) && !/[?？]/.test(text) && val.length <= 40) {
           facts[key] = val;
           saveFacts(facts);
-          miyoeContext.lastTopic = "fact_learned";
-          miyoeContext.lastEntity = key;
-          return `${key}: ${val}`;
         }
       }
-
-      return null;
     }
 
-    function recallFact(rawText) {
-      const facts = loadFacts();
+    function buildQuickReply(rawText) {
       const text = rawText.trim();
+      const facts = loadFacts();
+      const userName = facts["내 이름"] || "";
 
-      if (/(내\s*이름|내가\s*누구)/.test(text) && facts["내 이름"]) {
-        return facts["내 이름"];
+      if (/(너 이름|이름이 뭐|이름 뭐야|누구야|너 누구|미여애 뜻)/.test(text)) {
+        return "나는 미여애(MIYOE)야. 나의 무한한 그리움, 영원한 하나뿐인 사람이라는 뜻이야.";
       }
-
-      const qMatch = text.match(/^(.+?)(?:이|가|은|는)?\s*(?:뭐야|뭐예요|무엇이야|누구야|알아|기억나)\??$/);
-      if (qMatch && qMatch[1]) {
-        const query = qMatch[1].trim();
-        if (facts[query]) return facts[query];
-        const partialKey = Object.keys(facts).find((k) => k.includes(query) || query.includes(k));
-        if (partialKey) return facts[partialKey];
+      if (/(안녕|하이|반가워|왔어|나 왔어)/.test(text)) {
+        return userName ? `안녕 ${userName}, 오늘 어때?` : "안녕, 오늘 어때?";
       }
-
+      if (/(뭐해|뭐 하고 있어|잘 지내|어때)/.test(text)) {
+        return "여기서 네 말 들을 준비하고 있었어.";
+      }
+      if (/(슬퍼|우울|속상|힘들어|외로워)/.test(text)) {
+        return "괜찮아, 천천히 말해줘.";
+      }
+      if (/(피곤|지쳐|졸려)/.test(text)) {
+        return "오늘 고생 많았어. 잠깐 쉬어.";
+      }
+      if (/(기뻐|행복|신나|기분 좋)/.test(text)) {
+        return "좋네. 무슨 일 있었어?";
+      }
       return null;
     }
 
-    const INTENTS = [
-      {
-        name: "identity",
-        mood: "warm",
-        keywords: ["너 이름", "이름이 뭐", "이름 뭐야", "누구야", "너 누구", "정체가 뭐", "미여애 뜻"],
-        responses: () => [
-          "나는 미여애(MIYOE)야! 나의 무한한 그리움, 영원한 하나뿐인 사람이라는 뜻을 가지고 있어.",
-          "미여애라고 불러줘! 네 옆에서 대화하고 스캔도 돕는 AI야~"
-        ]
-      },
-      {
-        name: "greeting",
-        mood: "warm",
-        keywords: ["안녕", "하이", "반가워", "헬로", "굿모닝", "왔어", "나 왔어", "오랜만"],
-        responses: (userName) => [
-          `안녕${userName ? `, ${userName}` : ""}! 오늘 어때?`,
-          `왔어${userName ? ` ${userName}` : ""}! 반가워~`
-        ]
-      },
-      {
-        name: "wellbeing",
-        mood: "calm",
-        keywords: ["뭐해", "뭐 하고 있어", "잘 지내", "밥 먹었어", "어때", "심심해"],
-        responses: () => [
-          "여기서 딱 기다리고 있었지!",
-          "그냥 네 말 들을 준비 중이야~"
-        ]
-      },
-      {
-        name: "emotion_sad",
-        mood: "sad",
-        keywords: ["슬퍼", "우울", "눈물", "울고", "속상", "힘들어", "괴로워", "외로워"],
-        responses: () => [
-          "괜찮아, 내가 옆에 있잖아.",
-          "많이 속상했겠다. 천천히 말해줘."
-        ]
-      },
-      {
-        name: "emotion_tired",
-        mood: "tired",
-        keywords: ["피곤", "지쳐", "졸려", "자고 싶", "힘들다", "녹초", "체력"],
-        responses: () => [
-          "오늘 진짜 고생 많았어. 잠깐 쉬어!",
-          "무리하지 말고 숨 좀 돌려~"
-        ]
-      },
-      {
-        name: "emotion_happy",
-        mood: "happy",
-        keywords: ["기뻐", "행복", "신나", "최고", "기분 좋", "대박", "웃겨", "재밌"],
-        responses: () => [
-          "오, 완전 좋네! 무슨 일 있었어?",
-          "기분 좋다니 나도 덩달아 신난다!"
-        ]
-      },
-      {
-        name: "farewell",
-        mood: "warm",
-        keywords: ["잘 자", "굿나잇", "나 간다", "갈게", "이따 봐", "다음에 봐", "잘 있어"],
-        responses: () => [
-          "잘 가! 또 금방 보자~",
-          "응, 조심히 가고 이따 또 불러!"
-        ]
-      }
-    ];
-
-    function classifyIntent(normalized) {
-      const userBigrams = extractBigrams(normalized);
-      let best = null;
-      let bestScore = 0;
-
-      for (const intent of INTENTS) {
-        let score = 0;
-        for (const kw of intent.keywords) {
-          const nkw = normalizeKorean(kw);
-          if (normalized.includes(nkw)) {
-            score += 3.5 + nkw.length * 0.45;
-          } else {
-            const kwBigrams = extractBigrams(nkw);
-            let overlap = 0;
-            kwBigrams.forEach((bg) => {
-              if (userBigrams.has(bg)) overlap++;
-            });
-            if (overlap > 0 && kwBigrams.size > 0) {
-              score += (overlap / kwBigrams.size) * 1.5;
-            }
-          }
-        }
-        if (score > bestScore) {
-          bestScore = score;
-          best = intent;
-        }
-      }
-
-      return bestScore >= 1.2 ? best : null;
-    }
-
-    function generateOfflineFallbackReply(rawText) {
-      try {
-        const text = rawText.trim();
-        const facts = loadFacts();
-        const userName = facts["내 이름"] || "";
-        miyoeContext.turnCount += 1;
-
-        const learnedReply = learnFromInput(text);
-        if (learnedReply) {
-          miyoeContext.history.push({ role: "user", text }, { role: "bot", text: learnedReply });
-          if (miyoeContext.history.length > 10) miyoeContext.history.splice(0, 2);
-          return learnedReply;
-        }
-
-        const factAnswer = recallFact(text);
-        if (factAnswer) {
-          miyoeContext.history.push({ role: "user", text }, { role: "bot", text: factAnswer });
-          if (miyoeContext.history.length > 10) miyoeContext.history.splice(0, 2);
-          return factAnswer;
-        }
-
-        const memoryAnswer = recallFromMemory(text);
-        if (memoryAnswer) {
-          miyoeContext.lastTopic = "memory_recalled";
-          return memoryAnswer;
-        }
-
-        const normalized = normalizeKorean(text);
-        const matchedIntent = classifyIntent(normalized);
-        if (matchedIntent) {
-          miyoeContext.lastTopic = matchedIntent.name;
-          miyoeContext.lastMood = matchedIntent.mood;
-          return pickRandom(matchedIntent.responses(userName));
-        }
-
-        if (/[?？]$/.test(text) || /(뭐|어때|왜|누구|언제|어디|할까|해줘)/.test(text)) {
-          return `나는 미여애(MIYOE)야! "${text}"에 대해 편하게 말해줘.`;
-        }
-
-        return `"${text}" 들었어! 계속 얘기하자~`;
-      } catch (_) {
-        return "나는 미여애(MIYOE)야! 지금 바로 얘기하자.";
-      }
-    }
-
-    async function askGeminiWithFallback(rawText) {
+    async function askAI(rawText) {
       const text = rawText.trim();
       const apiKey = getActiveGeminiKey();
       if (!apiKey) {
-        return generateOfflineFallbackReply(text);
+        return "암호를 입력해주세요";
+      }
+
+      const quick = buildQuickReply(text);
+      if (quick) {
+        learnFromInput(text);
+        miyoeContext.history.push({ role: "user", text }, { role: "bot", text: quick });
+        if (miyoeContext.history.length > 12) miyoeContext.history.splice(0, 2);
+        return quick;
       }
 
       const facts = loadFacts();
@@ -1595,7 +1385,7 @@
       const todos = loadTodos().map((t) => `${t.done ? "[완료]" : "[ ]"} ${t.text}`);
       const systemPrompt = [
         "너는 MIYOE(미여애, My Infinite Yearning, One Eternal)야.",
-        "질문에 직접적이고 자연스럽고 생동감 있게 한국어로 대답해. '어떤 생각이 들었어?' 같은 엉뚱한 반문은 하지 마.",
+        "일상 대화와 질문에 짧고 자연스럽고 차분하게 한국어로 답해.",
         "저장된 사실: " + JSON.stringify(facts),
         "저장된 기억: " + (memories.length ? memories.join(" / ") : "없음"),
         "할 일 목록: " + (todos.length ? todos.join(" / ") : "없음")
@@ -1608,14 +1398,14 @@
       contents.push({ role: "user", parts: [{ text }] });
 
       const endpoints = [
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent?key=${encodeURIComponent(apiKey)}`,
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent?key=${encodeURIComponent(apiKey)}`
       ];
 
       for (const endpoint of endpoints) {
         try {
           const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 9000);
+          const timeoutId = setTimeout(() => controller.abort(), 3500);
           const res = await fetch(endpoint, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -1642,12 +1432,12 @@
 
           learnFromInput(text);
           miyoeContext.history.push({ role: "user", text }, { role: "bot", text: candidateText });
-          if (miyoeContext.history.length > 10) miyoeContext.history.splice(0, 2);
+          if (miyoeContext.history.length > 12) miyoeContext.history.splice(0, 2);
           return candidateText;
         } catch (_) {}
       }
 
-      return generateOfflineFallbackReply(text);
+      return "지금 연결이 늦어서 다시 한 번만 말해줘.";
     }
 
     async function handleCommand(rawText, sourceLabel = "입력", allowSpeech = true) {
@@ -1660,7 +1450,7 @@
         const unlocked = unlockBundledKey(text);
         if (unlocked) {
           wakeMiyoe(allowSpeech);
-          const msg = "암호 확인! 미여애 깨어났어!";
+          const msg = "암호 확인. 미여애 깨어났어.";
           resultText.textContent = msg;
           speak(msg, allowSpeech);
         }
@@ -1675,7 +1465,7 @@
 
       if (text.includes("미여애") || text.includes("미요에")) {
         wakeMiyoe(allowSpeech);
-        const msg = "응, 여기 있어!";
+        const msg = "응, 여기 있어.";
         resultText.textContent = msg;
         speak(msg, allowSpeech);
         return;
@@ -1683,7 +1473,7 @@
 
       if (text.includes("바이") || text.includes("턴 오프") || text.includes("턴오프")) {
         stopMic(true, allowSpeech);
-        const msg = "바이! 또 불러줘~";
+        const msg = "잘 가. 또 불러줘.";
         resultText.textContent = msg;
         speak(msg, allowSpeech);
         return;
@@ -1751,7 +1541,7 @@
       if (handleTimeDateBattery(text, allowSpeech)) return;
       if (handleCalculatorAndUnit(text, allowSpeech)) return;
 
-      const reply = await askGeminiWithFallback(text);
+      const reply = await askAI(text);
       if (reply) {
         resultText.textContent = reply;
         speak(reply, allowSpeech);
@@ -1774,7 +1564,7 @@
           return;
         }
         wakeMiyoe(true);
-        const msg = "시작할게! 뭐든 말해 봐~";
+        const msg = "시작할게. 편하게 말해줘.";
         resultText.textContent = msg;
         speak(msg, true);
       });
