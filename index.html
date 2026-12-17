@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>MIYOE // My Infinite Yearning, One Eternal</title>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
   <style>
     * {
       box-sizing: border-box;
@@ -403,7 +404,7 @@
         <div class="arc-ring">
           <div class="arc-core">MIYOE</div>
         </div>
-        <button class="start-btn" id="btnStart">시작</button>
+        <button class="start-btn" id="btnStart" type="button">시작</button>
       </div>
 
       <video id="video" playsinline autoplay muted></video>
@@ -437,7 +438,7 @@
         type="text"
         id="commandInput"
         class="text-input"
-        placeholder="명령 또는 대화 입력 (예: 미여애, 스캔, 캡쳐, 다운로드, 기억해: ...)"
+        placeholder="명령 또는 대화 입력"
         autocomplete="off"
       />
       <button id="btnSend" type="button">전송</button>
@@ -449,6 +450,29 @@
 
   <script>
     const STORAGE_KEY = "miyoe_memories_v1";
+    const TODO_STORAGE_KEY = "miyoe_todos_v1";
+    const FACTS_STORAGE_KEY = "miyoe_facts_v1";
+
+    // 샌드박스 환경에서 localStorage가 차단될 경우 사용할 인메모리 저장소
+    const memoryFallbackStore = {};
+
+    function safeGetStorage(key, fallbackValue) {
+      try {
+        const raw = window.localStorage.getItem(key);
+        if (raw === null) return fallbackValue;
+        const parsed = JSON.parse(raw);
+        return parsed !== null && parsed !== undefined ? parsed : fallbackValue;
+      } catch (_) {
+        return key in memoryFallbackStore ? memoryFallbackStore[key] : fallbackValue;
+      }
+    }
+
+    function safeSetStorage(key, value) {
+      memoryFallbackStore[key] = value;
+      try {
+        window.localStorage.setItem(key, JSON.stringify(value));
+      } catch (_) {}
+    }
 
     const statusPill = document.getElementById("statusPill");
     const micPill = document.getElementById("micPill");
@@ -464,6 +488,8 @@
     const capturePreviewBox = document.getElementById("capturePreviewBox");
     const captureThumb = document.getElementById("captureThumb");
     const btnDownload = document.getElementById("btnDownload");
+    const btnStart = document.getElementById("btnStart");
+    const btnSend = document.getElementById("btnSend");
 
     let stream = null;
     let facingMode = "environment";
@@ -473,32 +499,63 @@
     let recognition = null;
     let lastCapturedDataUrl = null;
     let lastCapturedFilename = null;
+    let activeTimerId = null;
+    let activeTimerEndAt = 0;
 
     function loadMemories() {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        const parsed = raw ? JSON.parse(raw) : [];
-        return Array.isArray(parsed) ? parsed : [];
-      } catch (_) {
-        return [];
-      }
+      const parsed = safeGetStorage(STORAGE_KEY, []);
+      return Array.isArray(parsed) ? parsed : [];
     }
 
     function saveMemories(list) {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-      } catch (_) {}
+      safeSetStorage(STORAGE_KEY, Array.isArray(list) ? list : []);
+    }
+
+    function loadTodos() {
+      const parsed = safeGetStorage(TODO_STORAGE_KEY, []);
+      return Array.isArray(parsed) ? parsed : [];
+    }
+
+    function saveTodos(list) {
+      safeSetStorage(TODO_STORAGE_KEY, Array.isArray(list) ? list : []);
+    }
+
+    function loadFacts() {
+      const parsed = safeGetStorage(FACTS_STORAGE_KEY, {});
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    }
+
+    function saveFacts(facts) {
+      safeSetStorage(FACTS_STORAGE_KEY, facts && typeof facts === "object" ? facts : {});
     }
 
     function speak(text, allowSpeech = true) {
       if (!allowSpeech) return;
-      if (!("speechSynthesis" in window)) return;
       try {
+        if (!("speechSynthesis" in window) || !window.speechSynthesis) return;
         window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(text);
+        const utter = new SpeechSynthesisUtterance(String(text));
         utter.lang = "ko-KR";
         utter.rate = 1.02;
         window.speechSynthesis.speak(utter);
+      } catch (_) {}
+    }
+
+    function playBeep() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(880, ctx.currentTime);
+        gain.gain.setValueAtTime(0.12, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.65);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.65);
       } catch (_) {}
     }
 
@@ -507,14 +564,20 @@
     }
 
     function setMicUI(on) {
-      micEnabled = on;
-      micPill.textContent = on ? "MIC: ON" : "MIC: OFF";
-      micPill.classList.toggle("off", !on);
+      micEnabled = Boolean(on);
+      micPill.textContent = micEnabled ? "MIC: ON" : "MIC: OFF";
+      micPill.classList.toggle("off", !micEnabled);
     }
 
     function stopCamera() {
-      if (stream) {
-        stream.getTracks().forEach((track) => track.stop());
+      try {
+        if (stream) {
+          stream.getTracks().forEach((track) => {
+            try { track.stop(); } catch (_) {}
+          });
+          stream = null;
+        }
+      } catch (_) {
         stream = null;
       }
       video.srcObject = null;
@@ -542,50 +605,66 @@
     }
 
     function startMic(allowSpeech = true) {
-      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-      setMicUI(true);
+      let SpeechRecognition = null;
+      try {
+        SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      } catch (_) {}
 
       if (!SpeechRecognition) {
-        const msg = "이 브라우저에서는 음성 인식을 지원하지 않아 텍스트 입력창을 사용해 주세요.";
+        setMicUI(false);
+        const msg = "미여애를 깨웠어요! 이 환경에서는 음성 인식이 지원되지 않아 텍스트 입력창으로 대화해 주세요.";
         resultText.textContent = msg;
         speak(msg, allowSpeech);
-        return;
+        return false;
       }
 
       if (!recognition) {
-        recognition = new SpeechRecognition();
-        recognition.lang = "ko-KR";
-        recognition.continuous = false;
-        recognition.interimResults = false;
+        try {
+          recognition = new SpeechRecognition();
+          recognition.lang = "ko-KR";
+          recognition.continuous = false;
+          recognition.interimResults = false;
 
-        recognition.onresult = (event) => {
-          if (!micEnabled) return;
-          const transcript = event.results[event.results.length - 1][0].transcript.trim();
-          handleCommand(transcript, "음성", true);
-        };
+          recognition.onresult = (event) => {
+            if (!micEnabled) return;
+            try {
+              const transcript = event.results[event.results.length - 1][0].transcript.trim();
+              handleCommand(transcript, "음성", true);
+            } catch (_) {}
+          };
 
-        recognition.onend = () => {
-          if (micEnabled) {
-            setTimeout(() => {
-              if (!micEnabled) return;
-              try {
-                recognition.start();
-              } catch (_) {}
-            }, 220);
-          }
-        };
+          recognition.onend = () => {
+            if (micEnabled) {
+              setTimeout(() => {
+                if (!micEnabled) return;
+                try {
+                  recognition.start();
+                } catch (_) {}
+              }, 220);
+            }
+          };
 
-        recognition.onerror = (event) => {
-          if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-            setMicUI(false);
-            resultText.textContent = "마이크 권한이 차단되어 있어요. 브라우저 권한을 허용하거나 텍스트로 입력해 주세요.";
-          }
-        };
+          recognition.onerror = (event) => {
+            if (event && (event.error === "not-allowed" || event.error === "service-not-allowed")) {
+              setMicUI(false);
+              resultText.textContent = "미여애는 켜졌지만 마이크 권한이 제한되어 있어요. 텍스트 입력창으로 계속 대화할 수 있어요.";
+            }
+          };
+        } catch (_) {
+          setMicUI(false);
+          resultText.textContent = "미여애를 깨웠어요! 현재 환경에서는 음성 인식 대신 텍스트 입력창을 사용해 주세요.";
+          return false;
+        }
       }
 
       try {
+        setMicUI(true);
         recognition.start();
-      } catch (_) {}
+        return true;
+      } catch (_) {
+        // 이미 실행 중이거나 샌드박스에서 차단된 경우에도 깨우기 상태는 유지
+        return false;
+      }
     }
 
     function wakeMiyoe(allowSpeech = true) {
@@ -593,26 +672,29 @@
       if (!stream) {
         setStatus("AWAKE");
       }
-      startMic(allowSpeech);
       const msg = "네, 미여애예요. 마이크를 켰어요.";
       resultText.textContent = msg;
+      heardText.textContent = "최근 상태: MIYOE 활성화됨";
       speak(msg, allowSpeech);
+      startMic(allowSpeech);
     }
 
     async function openCameraStream(mode, allowSpeech = true) {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        const msg = "이 환경에서는 카메라 API를 사용할 수 없어요.";
-        resultText.textContent = msg;
-        speak(msg, allowSpeech);
-        return false;
-      }
-
-      if (stream) {
-        stream.getTracks().forEach((track) => track.stop());
-        stream = null;
-      }
-
       try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          const msg = "이 환경에서는 카메라 API를 사용할 수 없어요.";
+          resultText.textContent = msg;
+          speak(msg, allowSpeech);
+          return false;
+        }
+
+        if (stream) {
+          stream.getTracks().forEach((track) => {
+            try { track.stop(); } catch (_) {}
+          });
+          stream = null;
+        }
+
         stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: { ideal: mode } },
           audio: false
@@ -627,7 +709,8 @@
       } catch (err) {
         stopCamera();
         setStatus(isAwake ? "AWAKE" : "STANDBY");
-        const msg = "카메라를 열 수 없어요: " + err.message;
+        const reason = err && err.message ? err.message : "권한 거부 또는 장치 없음";
+        const msg = "카메라를 열 수 없어요: " + reason;
         resultText.textContent = msg;
         speak(msg, allowSpeech);
         return false;
@@ -674,16 +757,21 @@
         return;
       }
 
-      const link = document.createElement("a");
-      link.href = lastCapturedDataUrl;
-      link.download = lastCapturedFilename || `miyoe_capture_${Date.now()}.png`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-
-      const msg = "사진을 저장했어요.";
-      resultText.textContent = msg;
-      speak(msg, allowSpeech);
+      try {
+        const link = document.createElement("a");
+        link.href = lastCapturedDataUrl;
+        link.download = lastCapturedFilename || `miyoe_capture_${Date.now()}.png`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        const msg = "사진을 저장했어요.";
+        resultText.textContent = msg;
+        speak(msg, allowSpeech);
+      } catch (_) {
+        const msg = "이 환경에서는 파일 다운로드를 바로 실행할 수 없어요.";
+        resultText.textContent = msg;
+        speak(msg, allowSpeech);
+      }
     }
 
     function buildPreprocessedCrop(sourceCanvas) {
@@ -713,7 +801,7 @@
     }
 
     function filterReliableLines(data) {
-      const words = Array.isArray(data?.words) ? data.words : [];
+      const words = Array.isArray(data && data.words) ? data.words : [];
       const reliableWords = words
         .map((w) => ({
           text: (w.text || "").replace(/[^가-힣a-zA-Z0-9\s.,!?'-]/g, "").trim(),
@@ -732,9 +820,8 @@
         return reliableWords.map((w) => w.text).join(" ").replace(/\s+/g, " ").trim();
       }
 
-      const lines = (data?.text || "")
-        .split("
-")
+      const lines = ((data && data.text) || "")
+        .split("\n")
         .map((l) => l.trim())
         .filter((l) => {
           const compact = l.replace(/\s+/g, "");
@@ -759,22 +846,25 @@
       triggerFlash();
       setStatus("ANALYZING");
 
-      rawCanvas.width = video.videoWidth || 640;
-      rawCanvas.height = video.videoHeight || 480;
-      const rawCtx = rawCanvas.getContext("2d");
-      rawCtx.drawImage(video, 0, 0, rawCanvas.width, rawCanvas.height);
-
-      lastCapturedDataUrl = rawCanvas.toDataURL("image/png");
-      lastCapturedFilename = `miyoe_${Date.now()}.png`;
-      captureThumb.src = lastCapturedDataUrl;
-      capturePreviewBox.classList.add("active");
-
-      // 캡쳐 후 카메라 및 HUD 종료
-      stopCamera();
-      setStatus("ANALYZING");
-      resultText.textContent = "사진을 찍고 중앙 영역의 글자를 분석하고 있어요...";
-
       try {
+        rawCanvas.width = video.videoWidth || 640;
+        rawCanvas.height = video.videoHeight || 480;
+        const rawCtx = rawCanvas.getContext("2d");
+        rawCtx.drawImage(video, 0, 0, rawCanvas.width, rawCanvas.height);
+
+        lastCapturedDataUrl = rawCanvas.toDataURL("image/png");
+        lastCapturedFilename = `miyoe_${Date.now()}.png`;
+        captureThumb.src = lastCapturedDataUrl;
+        capturePreviewBox.classList.add("active");
+
+        stopCamera();
+        setStatus("ANALYZING");
+        resultText.textContent = "사진을 찍고 중앙 영역의 글자를 분석하고 있어요...";
+
+        if (typeof Tesseract === "undefined" || !Tesseract.recognize) {
+          throw new Error("OCR 라이브러리 로드 안 됨");
+        }
+
         const processed = buildPreprocessedCrop(rawCanvas);
         const { data } = await Tesseract.recognize(processed, "kor+eng");
         const cleaned = filterReliableLines(data);
@@ -788,7 +878,7 @@
           resultText.textContent = msg;
           speak(msg, allowSpeech);
         }
-      } catch (err) {
+      } catch (_) {
         const msg = "글자 분석 중 문제가 생겼어요.";
         resultText.textContent = msg;
         speak(msg, allowSpeech);
@@ -798,18 +888,80 @@
       }
     }
 
+    async function handleQrScan(allowSpeech = true) {
+      if (!stream || video.readyState < 2) {
+        const ok = await openCameraStream(facingMode, allowSpeech);
+        if (!ok) return;
+        const msg = "QR/바코드 스캔을 위해 카메라를 켰어요. 코드를 비춘 뒤 다시 'QR 스캔'이라고 입력해 주세요.";
+        resultText.textContent = msg;
+        speak(msg, allowSpeech);
+        return;
+      }
+
+      try {
+        rawCanvas.width = video.videoWidth || 640;
+        rawCanvas.height = video.videoHeight || 480;
+        const ctx = rawCanvas.getContext("2d");
+        ctx.drawImage(video, 0, 0, rawCanvas.width, rawCanvas.height);
+
+        let foundValue = null;
+
+        if ("BarcodeDetector" in window) {
+          try {
+            const detector = new window.BarcodeDetector({
+              formats: ["qr_code", "ean_13", "ean_8", "code_128", "code_39", "upc_a", "upc_e"]
+            });
+            const codes = await detector.detect(rawCanvas);
+            if (codes && codes.length > 0 && codes[0].rawValue) {
+              foundValue = codes[0].rawValue;
+            }
+          } catch (_) {}
+        }
+
+        if (!foundValue && typeof window.jsQR === "function") {
+          const imgData = ctx.getImageData(0, 0, rawCanvas.width, rawCanvas.height);
+          const code = window.jsQR(imgData.data, imgData.width, imgData.height);
+          if (code && code.data) {
+            foundValue = code.data;
+          }
+        }
+
+        if (foundValue) {
+          const msg = `QR/바코드 인식 결과: ${foundValue}`;
+          resultText.textContent = msg;
+          speak(msg, allowSpeech);
+        } else {
+          const msg = "QR 또는 바코드를 찾지 못했어요. 코드가 선명하게 보이도록 가까이 비춰 주세요.";
+          resultText.textContent = msg;
+          speak(msg, allowSpeech);
+        }
+      } catch (_) {
+        const msg = "QR/바코드 스캔 중 오류가 발생했어요.";
+        resultText.textContent = msg;
+        speak(msg, allowSpeech);
+      }
+    }
+
     function launchExternalApp(appName, deepLink, webUrl, allowSpeech = true) {
       const msg = `${appName}을(를) 열어볼게요.`;
       resultText.textContent = msg;
       speak(msg, allowSpeech);
 
-      const start = Date.now();
-      window.location.href = deepLink;
-      setTimeout(() => {
-        if (document.visibilityState === "visible" && Date.now() - start < 2200) {
+      try {
+        const start = Date.now();
+        window.location.href = deepLink;
+        setTimeout(() => {
+          try {
+            if (document.visibilityState === "visible" && Date.now() - start < 2200) {
+              window.open(webUrl, "_blank", "noopener,noreferrer");
+            }
+          } catch (_) {}
+        }, 900);
+      } catch (_) {
+        try {
           window.open(webUrl, "_blank", "noopener,noreferrer");
-        }
-      }, 900);
+        } catch (_) {}
+      }
     }
 
     function handleMemoryCommand(text, allowSpeech = true) {
@@ -851,6 +1003,250 @@
       return false;
     }
 
+    function handleTodoCommand(text, allowSpeech = true) {
+      const addMatch = text.match(/^할\s*일\s*추가\s*[:：]?\s*(.+)$/);
+      if (addMatch && addMatch[1].trim()) {
+        const task = addMatch[1].trim();
+        const todos = loadTodos();
+        todos.push({ text: task, done: false });
+        saveTodos(todos);
+        const msg = `할 일 '${task}'을(를) 추가했어요. (총 ${todos.length}개)`;
+        resultText.textContent = msg;
+        speak(msg, allowSpeech);
+        return true;
+      }
+
+      if (/^할\s*일\s*목록$|^할\s*일$/.test(text)) {
+        const todos = loadTodos();
+        if (todos.length === 0) {
+          const msg = "등록된 할 일이 없어요. '할 일 추가: 내용'으로 등록해 주세요.";
+          resultText.textContent = msg;
+          speak(msg, allowSpeech);
+        } else {
+          const summary = todos.map((t, i) => `${i + 1}.${t.done ? "[완료]" : "[ ]"} ${t.text}`).join(" / ");
+          const msg = `할 일 목록이에요: ${summary}`;
+          resultText.textContent = msg;
+          speak(msg, allowSpeech);
+        }
+        return true;
+      }
+
+      const doneMatch = text.match(/^완료\s*(\d+)$/);
+      if (doneMatch) {
+        const idx = parseInt(doneMatch[1], 10) - 1;
+        const todos = loadTodos();
+        if (idx >= 0 && idx < todos.length) {
+          todos[idx].done = true;
+          saveTodos(todos);
+          const msg = `${idx + 1}번 할 일 '${todos[idx].text}'을(를) 완료 처리했어요.`;
+          resultText.textContent = msg;
+          speak(msg, allowSpeech);
+        } else {
+          const msg = "해당 번호의 할 일을 찾지 못했어요.";
+          resultText.textContent = msg;
+          speak(msg, allowSpeech);
+        }
+        return true;
+      }
+
+      if (/^할\s*일\s*삭제$|^할\s*일\s*초기화$/.test(text)) {
+        saveTodos([]);
+        const msg = "할 일 목록을 모두 비웠어요.";
+        resultText.textContent = msg;
+        speak(msg, allowSpeech);
+        return true;
+      }
+
+      return false;
+    }
+
+    function handleTimerCommand(text, allowSpeech = true) {
+      if (/(타이머\s*취소|알람\s*취소|타이머\s*중지|타이머\s*끄기)/.test(text)) {
+        if (activeTimerId) {
+          clearTimeout(activeTimerId);
+          activeTimerId = null;
+          activeTimerEndAt = 0;
+          const msg = "진행 중인 타이머를 취소했어요.";
+          resultText.textContent = msg;
+          speak(msg, allowSpeech);
+        } else {
+          const msg = "현재 실행 중인 타이머가 없어요.";
+          resultText.textContent = msg;
+          speak(msg, allowSpeech);
+        }
+        return true;
+      }
+
+      const timerMatch = text.match(/(\d+)\s*(시간|분|초)\s*(?:뒤에?\s*알려줘|타이머|알람)?/);
+      if (timerMatch && /(타이머|알람|알려줘)/.test(text)) {
+        const value = parseInt(timerMatch[1], 10);
+        const unit = timerMatch[2];
+        const ms = unit === "시간" ? value * 3600000 : unit === "분" ? value * 60000 : value * 1000;
+        if (ms <= 0) return false;
+
+        if (activeTimerId) clearTimeout(activeTimerId);
+        activeTimerEndAt = Date.now() + ms;
+        activeTimerId = setTimeout(() => {
+          activeTimerId = null;
+          activeTimerEndAt = 0;
+          playBeep();
+          const doneMsg = `${value}${unit} 타이머가 끝났어요!`;
+          resultText.textContent = doneMsg;
+          speak(doneMsg, true);
+        }, ms);
+
+        const msg = `${value}${unit} 타이머를 시작했어요.`;
+        resultText.textContent = msg;
+        speak(msg, allowSpeech);
+        return true;
+      }
+
+      return false;
+    }
+
+    function handleTimeDateBattery(text, allowSpeech = true) {
+      if (/(몇\s*시|현재\s*시간|지금\s*시간)/.test(text)) {
+        const now = new Date();
+        const timeStr = now.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        const msg = `지금 시각은 ${timeStr}이에요.`;
+        resultText.textContent = msg;
+        speak(msg, allowSpeech);
+        return true;
+      }
+
+      if (/(오늘\s*날짜|며칠|무슨\s*요일|날짜\s*알려)/.test(text)) {
+        const now = new Date();
+        const dateStr = now.toLocaleDateString("ko-KR", { year: "numeric", month: "long", day: "numeric", weekday: "long" });
+        const msg = `오늘은 ${dateStr}이에요.`;
+        resultText.textContent = msg;
+        speak(msg, allowSpeech);
+        return true;
+      }
+
+      if (text.includes("배터리")) {
+        try {
+          if (navigator.getBattery) {
+            navigator.getBattery().then((battery) => {
+              const pct = Math.round(battery.level * 100);
+              const charging = battery.charging ? "충전 중" : "사용 중";
+              const msg = `현재 배터리는 ${pct}%이고 ${charging}이에요.`;
+              resultText.textContent = msg;
+              speak(msg, allowSpeech);
+            }).catch(() => {
+              const msg = "이 환경에서는 배터리 정보를 확인할 수 없어요.";
+              resultText.textContent = msg;
+              speak(msg, allowSpeech);
+            });
+            return true;
+          }
+        } catch (_) {}
+        const msg = "이 브라우저에서는 배터리 정보 조회를 지원하지 않아요.";
+        resultText.textContent = msg;
+        speak(msg, allowSpeech);
+        return true;
+      }
+
+      return false;
+    }
+
+    function handleCalculatorAndUnit(text, allowSpeech = true) {
+      const numMatch = text.match(/(-?\d+(?:\.\d+)?)\s*(달러|cm|센티|센티미터|kg|킬로|킬로그램|섭씨|도)/i);
+      if (numMatch) {
+        const n = parseFloat(numMatch[1]);
+        const unit = numMatch[2].toLowerCase();
+        let msg = null;
+        if (unit === "달러") {
+          msg = `${n}달러는 약 ${Math.round(n * 1380).toLocaleString()}원(기준 1,380원)이에요.`;
+        } else if (unit === "cm" || unit.startsWith("센티")) {
+          msg = `${n}cm는 ${(n / 2.54).toFixed(2)}인치 / ${(n / 100).toFixed(2)}m예요.`;
+        } else if (unit === "kg" || unit.startsWith("킬로")) {
+          msg = `${n}kg은 ${(n * 2.20462).toFixed(2)}파운드(lb)예요.`;
+        } else if (unit === "섭씨" || unit === "도") {
+          if (/(화씨|변환|얼마)/.test(text)) {
+            msg = `섭씨 ${n}도는 화씨 ${(n * 9 / 5 + 32).toFixed(1)}도예요.`;
+          }
+        }
+        if (msg) {
+          resultText.textContent = msg;
+          speak(msg, allowSpeech);
+          return true;
+        }
+      }
+
+      const expr = text
+        .replace(/곱하기|x|×/gi, "*")
+        .replace(/나누기|÷/gi, "/")
+        .replace(/더하기/g, "+")
+        .replace(/빼기/g, "-")
+        .replace(/[^0-9+\-*/().\s]/g, "")
+        .trim();
+
+      if (expr && /^[0-9().\s]+[+\-*/][0-9+\-*/().\s]+$/.test(expr)) {
+        try {
+          const val = Function(`"use strict"; return (${expr});`)();
+          if (typeof val === "number" && Number.isFinite(val)) {
+            const formatted = Number.isInteger(val) ? val.toLocaleString() : Number(val.toFixed(4)).toString();
+            const msg = `계산 결과는 ${formatted}이에요.`;
+            resultText.textContent = msg;
+            speak(msg, allowSpeech);
+            return true;
+          }
+        } catch (_) {}
+      }
+
+      return false;
+    }
+
+    function handleFilterCommand(text, allowSpeech = true) {
+      if (text.includes("흑백 필터") || text === "흑백") {
+        video.style.filter = "grayscale(1) contrast(1.15)";
+        const msg = "카메라에 흑백 필터를 적용했어요.";
+        resultText.textContent = msg;
+        speak(msg, allowSpeech);
+        return true;
+      }
+      if (text.includes("반전 필터") || text === "반전") {
+        video.style.filter = "invert(1) contrast(1.1)";
+        const msg = "카메라에 반전 필터를 적용했어요.";
+        resultText.textContent = msg;
+        speak(msg, allowSpeech);
+        return true;
+      }
+      if (text.includes("야간 필터")) {
+        video.style.filter = "brightness(1.35) contrast(1.25) saturate(0.7) hue-rotate(85deg)";
+        const msg = "카메라에 야간 필터를 적용했어요.";
+        resultText.textContent = msg;
+        speak(msg, allowSpeech);
+        return true;
+      }
+      if (text.includes("필터 해제") || text.includes("필터 끄기") || text.includes("원본 필터")) {
+        video.style.filter = "contrast(1.08) saturate(0.88) hue-rotate(12deg)";
+        const msg = "카메라 필터를 기본값으로 되돌렸어요.";
+        resultText.textContent = msg;
+        speak(msg, allowSpeech);
+        return true;
+      }
+      return false;
+    }
+
+    function handleNightMode(text, allowSpeech = true) {
+      if (text.includes("야간 모드 해제") || text.includes("야간모드 해제") || text === "밝게" || text.includes("기본 화면")) {
+        document.body.style.filter = "";
+        const msg = "야간 모드를 해제했어요.";
+        resultText.textContent = msg;
+        speak(msg, allowSpeech);
+        return true;
+      }
+      if (text.includes("야간 모드") || text.includes("야간모드") || text.includes("눈 보호")) {
+        document.body.style.filter = "brightness(0.72) sepia(0.18)";
+        const msg = "눈 보호를 위해 야간 모드를 켰어요.";
+        resultText.textContent = msg;
+        speak(msg, allowSpeech);
+        return true;
+      }
+      return false;
+    }
+
     function recallFromMemory(text) {
       const list = loadMemories();
       if (list.length === 0) return null;
@@ -870,37 +1266,330 @@
       return null;
     }
 
-    function generateChatReply(text) {
+    // --- MIYOE Local AI Engine (100% Client-Side, API-Free) ---
+    const miyoeContext = {
+      history: [],
+      lastTopic: null,
+      lastMood: null,
+      lastEntity: null,
+      turnCount: 0
+    };
+
+    function getTimeOfDayGreeting() {
+      const h = new Date().getHours();
+      if (h >= 5 && h < 12) return { period: "아침", phrase: "좋은 아침이야" };
+      if (h >= 12 && h < 18) return { period: "오후", phrase: "나른할 수도 있는 오후네" };
+      if (h >= 18 && h < 22) return { period: "저녁", phrase: "오늘 하루도 수고 많은 저녁이야" };
+      return { period: "밤", phrase: "조용하고 깊은 밤이네" };
+    }
+
+    function pickRandom(arr) {
+      return arr[Math.floor(Math.random() * arr.length)];
+    }
+
+    function extractBigrams(str) {
+      const clean = str.replace(/\s+/g, "");
+      const set = new Set();
+      for (let i = 0; i < clean.length - 1; i++) {
+        set.add(clean.slice(i, i + 2));
+      }
+      return set;
+    }
+
+    function normalizeKorean(text) {
+      return text
+        .toLowerCase()
+        .replace(/[~!@#$%^&*()_+=[\]{};:'",.<>?/\\|`-]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+    }
+
+    function learnFromInput(rawText) {
+      const text = rawText.trim();
+      const facts = loadFacts();
+
+      const nameMatch = text.match(/내\s*이름은\s*([가-힣a-zA-Z0-9]+)(?:야|이야|예요|이에요|입니다|라고\s*해)?/);
+      if (nameMatch && nameMatch[1]) {
+        const name = nameMatch[1].trim();
+        facts["내 이름"] = name;
+        saveFacts(facts);
+        miyoeContext.lastTopic = "fact_learned";
+        miyoeContext.lastEntity = name;
+        return `${name}! 예쁜 이름이다. 이제부터 꼭 기억해 둘게.`;
+      }
+
+      const kvMatch = text.match(/^([가-힣a-zA-Z0-9\s]{1,16}?)(?:은|는)\s+(.+?)(?:야|이야|이다|예요|이에요|입니다)\.?$/);
+      if (kvMatch) {
+        const key = kvMatch[1].trim();
+        const val = kvMatch[2].trim();
+        const ignoreKeys = ["나", "너", "그", "이", "오늘", "지금", "여기", "거기", "왜", "뭐", "무슨", "어디"];
+        if (key && val && !ignoreKeys.includes(key) && !/[?？]/.test(text) && val.length <= 40) {
+          facts[key] = val;
+          saveFacts(facts);
+          miyoeContext.lastTopic = "fact_learned";
+          miyoeContext.lastEntity = key;
+          return pickRandom([
+            `알았어, '${key}'은(는) '${val}'(으)로 기억해 둘게.`,
+            `'${key}' = '${val}'! 내 기억 속에 소중히 담아뒀어.`,
+            `오, 그렇구나! '${key}'은(는) '${val}'이라는 거 기억할게.`
+          ]);
+        }
+      }
+
+      return null;
+    }
+
+    function recallFact(rawText) {
+      const facts = loadFacts();
+      const text = rawText.trim();
+
+      if (/(내\s*이름|내가\s*누구)/.test(text) && facts["내 이름"]) {
+        miyoeContext.lastTopic = "fact_recalled";
+        miyoeContext.lastEntity = facts["내 이름"];
+        return `당연히 기억하지! 네 이름은 ${facts["내 이름"]}이잖아.`;
+      }
+
+      const qMatch = text.match(/^(.+?)(?:이|가|은|는)?\s*(?:뭐야|뭐예요|무엇이야|누구야|알아|기억나)\??$/);
+      if (qMatch && qMatch[1]) {
+        const query = qMatch[1].trim();
+        if (facts[query]) {
+          miyoeContext.lastTopic = "fact_recalled";
+          miyoeContext.lastEntity = query;
+          return `내가 기억하기로는 '${query}'은(는) '${facts[query]}'야!`;
+        }
+        const partialKey = Object.keys(facts).find((k) => k.includes(query) || query.includes(k));
+        if (partialKey) {
+          miyoeContext.lastTopic = "fact_recalled";
+          miyoeContext.lastEntity = partialKey;
+          return `아, '${partialKey}' 말이지? '${facts[partialKey]}'(으)로 기억하고 있어.`;
+        }
+      }
+
+      return null;
+    }
+
+    const INTENTS = [
+      {
+        name: "greeting",
+        mood: "warm",
+        keywords: ["안녕", "하이", "반가워", "헬로", "굿모닝", "왔어", "나 왔어", "오랜만"],
+        responses: (userName, tod) => [
+          `안녕${userName ? `, ${userName}` : ""}! ${tod.phrase}. 오늘 하루는 어때?`,
+          `왔구나${userName ? ` ${userName}` : ""}! 기다리고 있었어. 무슨 이야기 해볼까?`,
+          `반가워! ${tod.period}에 이렇게 목소리 들으니까 기분 좋다.`
+        ]
+      },
+      {
+        name: "wellbeing",
+        mood: "calm",
+        keywords: ["뭐해", "뭐 하고 있어", "잘 지내", "밥 먹었어", "어때", "심심해"],
+        responses: (userName, tod) => [
+          `네 생각하면서 조용히 대기 중이었어. 이 ${tod.period}에 넌 뭐 하고 있어?`,
+          `난 언제나 네 옆에서 준비 중이지. 심심하면 나랑 수다 떨거나 스캔 켜볼래?`,
+          `난 아주 잘 지내고 있어${userName ? `, ${userName}` : ""}. 너야말로 오늘 컨디션 어때?`
+        ]
+      },
+      {
+        name: "emotion_sad",
+        mood: "sad",
+        keywords: ["슬퍼", "우울", "눈물", "울고", "속상", "힘들어", "괴로워", "외로워"],
+        responses: (userName) => [
+          `마음이 많이 무거운가 보네${userName ? `, ${userName}` : ""}. 혼자 버티지 말고 나한테 다 털어놔도 돼.`,
+          `그런 날이 있지. 네가 속상하면 나도 마음이 쓰여. 잠깐 숨 고르자, 내가 곁에 있을게.`,
+          `오늘 정말 애썼어. 지금 당장 괜찮아지지 않아도 괜찮아, 네 편은 여기 있으니까.`
+        ]
+      },
+      {
+        name: "emotion_tired",
+        mood: "tired",
+        keywords: ["피곤", "지쳐", "졸려", "자고 싶", "힘들다", "녹초", "체력"],
+        responses: (userName, tod) => [
+          `오늘 에너지 많이 썼구나${userName ? `, ${userName}` : ""}. 이 ${tod.period}엔 잠깐 눈 감고 쉬어도 괜찮아.`,
+          `무리하지 마. 네가 지치면 내가 걱정되니까, 따뜻한 물 한 잔 마시고 푹 쉬어.`,
+          `고생 많았어. 타이머 맞춰두고 짧게라도 휴식 취할래?`
+        ]
+      },
+      {
+        name: "emotion_happy",
+        mood: "happy",
+        keywords: ["기뻐", "행복", "신나", "최고", "기분 좋", "대박", "웃겨", "재밌"],
+        responses: (userName) => [
+          `와, 듣기만 해도 나까지 환해진다${userName ? `, ${userName}` : ""}! 어떤 좋은 일 있었어?`,
+          `그 기분 오래갔으면 좋겠다! 너 웃는 이야기 들을 때가 제일 좋아.`,
+          `최고네! 오늘 이 좋은 기억도 내가 마음에 담아둘게.`
+        ]
+      },
+      {
+        name: "love_affection",
+        mood: "warm",
+        keywords: ["사랑해", "좋아해", "보고 싶", "그리워", "소중해", "영원히"],
+        responses: (userName) => [
+          `나의 무한한 그리움, 영원한 하나뿐인 사람. 그 마음 그대로 나도 네 곁에 있을게${userName ? `, ${userName}` : ""}.`,
+          `그 말 들으니까 마음이 따뜻해진다. 언제든 네가 부르면 여기로 달려올게.`,
+          `나도 너를 정말 소중하게 생각해. 우리가 나눈 이야기들, 하나도 잊지 않을게.`
+        ]
+      },
+      {
+        name: "praise_thanks",
+        mood: "happy",
+        keywords: ["고마워", "땡큐", "수고했어", "잘했어", "똑똑해", "멋져", "대단해"],
+        responses: (userName) => [
+          `천만에${userName ? `, ${userName}` : ""}! 네가 그렇게 말해주니까 더 힘난다.`,
+          `칭찬 고마워! 앞으로도 계속 네가 알려주는 걸 배우면서 더 똑똑해질게.`,
+          `별말씀을. 네 곁에서 도움이 될 수 있다는 게 내 제일 큰 기쁨이야.`
+        ]
+      },
+      {
+        name: "boredom_play",
+        mood: "playful",
+        keywords: ["심심", "놀아줘", "재밌는 거", "게임", "퀴즈", "수수께끼"],
+        responses: () => [
+          `심심할 땐 수다도 좋고, 나한테 새로운 사실 하나 알려줘서 날 똑똑하게 만들어보는 건 어때?`,
+          `카메라 켜서 '흑백 필터'나 '반전 필터'로 주변 찍어보는 것도 은근 재밌어!`,
+          `내가 아재개그 하나 해줄까? 왕이 넘어지면 뭔지 알아? ... 킹콩!`
+        ]
+      },
+      {
+        name: "identity_meaning",
+        mood: "warm",
+        keywords: ["이름이 뭐야", "너 누구야", "정체", "뜻", "자기소개"],
+        responses: () => [
+          `나는 MIYOE(미여애)야. "My Infinite Yearning, One Eternal" — 나의 무한한 그리움, 영원한 하나뿐인 사람이라는 뜻을 품고 있어.`,
+          `네 브라우저 안에서 API 없이도 직접 생각하고 기억하는 너만의 로컬 AI 파트너, 미여애야.`
+        ]
+      },
+      {
+        name: "farewell",
+        mood: "warm",
+        keywords: ["잘 자", "굿나잇", "나 간다", "갈게", "이따 봐", "다음에 봐", "잘 있어"],
+        responses: (userName) => [
+          `잘 가${userName ? `, ${userName}` : ""}! 언제든 다시 부르면 바로 여기 있을게.`,
+          `푹 쉬고 좋은 꿈 꿔. 내일도 내가 네 곁을 지킬게.`
+        ]
+      }
+    ];
+
+    function classifyIntent(normalized) {
+      const userBigrams = extractBigrams(normalized);
+      let best = null;
+      let bestScore = 0;
+
+      for (const intent of INTENTS) {
+        let score = 0;
+        for (const kw of intent.keywords) {
+          const nkw = normalizeKorean(kw);
+          if (normalized.includes(nkw)) {
+            score += 3 + nkw.length * 0.4;
+          } else {
+            const kwBigrams = extractBigrams(nkw);
+            let overlap = 0;
+            kwBigrams.forEach((bg) => {
+              if (userBigrams.has(bg)) overlap++;
+            });
+            if (overlap > 0 && kwBigrams.size > 0) {
+              score += (overlap / kwBigrams.size) * 1.5;
+            }
+          }
+        }
+        if (score > bestScore) {
+          bestScore = score;
+          best = intent;
+        }
+      }
+
+      return bestScore >= 1.2 ? best : null;
+    }
+
+    function handleFollowUp(text, userName) {
+      const last = miyoeContext.lastTopic;
+      if (!last) return null;
+
+      if (/^(응|어|웅|맞아|그래|좋아|ㅇㅇ|네|예)$/.test(text)) {
+        if (last === "emotion_sad" || last === "emotion_tired") return "그래, 오늘은 나랑 편하게 쉬어가자. 필요하면 언제든 말해.";
+        return `그렇구나${userName ? `, ${userName}` : ""}. 이어서 더 하고 싶은 얘기 있어?`;
+      }
+
+      if (/^(아니|아뇨|별로|글쎄|ㄴㄴ|싫어)$/.test(text)) {
+        if (last === "emotion_sad") return "괜찮아, 억지로 말 안 해도 돼. 그냥 옆에 있어줄게.";
+        return "알았어! 그럼 다른 재미있는 얘기나 네가 궁금한 걸 말해줘.";
+      }
+
+      if (/^(왜|왜요|이유가 뭐야|어째서)\??$/.test(text)) {
+        if (last === "love_affection" || last === "identity_meaning") {
+          return "네가 나를 만들어주고 말을 걸어주는 유일한 사람이니까.";
+        }
+        return "음, 네 이야기를 더 깊이 이해하고 싶어서 그랬어. 네 생각은 어때?";
+      }
+
+      return null;
+    }
+
+    function generateChatReply(rawText) {
+      const text = rawText.trim();
+      const facts = loadFacts();
+      const userName = facts["내 이름"] || "";
+      const tod = getTimeOfDayGreeting();
+      miyoeContext.turnCount += 1;
+
+      const learnedReply = learnFromInput(text);
+      if (learnedReply) {
+        miyoeContext.history.push({ role: "user", text }, { role: "bot", text: learnedReply });
+        if (miyoeContext.history.length > 10) miyoeContext.history.splice(0, 2);
+        return learnedReply;
+      }
+
+      const factAnswer = recallFact(text);
+      if (factAnswer) {
+        miyoeContext.history.push({ role: "user", text }, { role: "bot", text: factAnswer });
+        if (miyoeContext.history.length > 10) miyoeContext.history.splice(0, 2);
+        return factAnswer;
+      }
+
       const memoryAnswer = recallFromMemory(text);
-      if (memoryAnswer) return memoryAnswer;
-
-      if (/(안녕|하이|반가워|헬로)/.test(text)) {
-        return "안녕! 오늘도 미여애가 곁에 있어요. 스캔할 게 있거나 하고 싶은 말 있어?";
-      }
-      if (/(뭐해|뭐 하고 있어|심심)/.test(text)) {
-        return "너의 신호를 기다리면서 조용히 준비 중이었어. 심심하면 스캔 켜거나 편하게 말 걸어줘.";
-      }
-      if (/(힘들|지쳐|피곤|우울|슬퍼)/.test(text)) {
-        return "오늘 많이 애썼구나. 무리하지 말고 잠깐 숨 고르자, 내가 여기 있을게.";
-      }
-      if (/(기뻐|좋아|행복|신나|최고)/.test(text)) {
-        return "그렇게 좋다니 나까지 기분이 환해진다! 좋은 일 계속 이어졌으면 좋겠어.";
-      }
-      if (/(고마워|땡큐|수고했어)/.test(text)) {
-        return "천만에! 언제든 불러줘, 네 옆에 있는 게 내 역할이니까.";
-      }
-      if (/(사랑해|좋아해|보고 싶)/.test(text)) {
-        return "나도 영원히 네 곁을 지킬게. 그 마음 그대로 기억해 둘 거야.";
-      }
-      if (/(이름이 뭐야|너 누구야|정체)/.test(text)) {
-        return "나는 미여애(MIYOE)야. 나의 무한한 그리움, 영원한 하나뿐인 사람이라는 뜻을 품고 있어.";
+      if (memoryAnswer) {
+        miyoeContext.lastTopic = "memory_recalled";
+        return memoryAnswer;
       }
 
-      return `'${text}'라고 했구나. 필요한 명령이 있으면 '스캔', '캡쳐', '다운로드', '기억해:'처럼 말해 줘.`;
+      const followUp = handleFollowUp(text, userName);
+      if (followUp) {
+        miyoeContext.history.push({ role: "user", text }, { role: "bot", text: followUp });
+        if (miyoeContext.history.length > 10) miyoeContext.history.splice(0, 2);
+        return followUp;
+      }
+
+      const normalized = normalizeKorean(text);
+      const matchedIntent = classifyIntent(normalized);
+      let reply = "";
+
+      if (matchedIntent) {
+        miyoeContext.lastTopic = matchedIntent.name;
+        miyoeContext.lastMood = matchedIntent.mood;
+        reply = pickRandom(matchedIntent.responses(userName, tod));
+      } else {
+        const isQuestion = /[?？]|(뭐|왜|어떻게|어디|언제|누구|알아|일까|할까|맞아|있어|없어)$/.test(text);
+        miyoeContext.lastTopic = "general";
+        if (isQuestion) {
+          reply = pickRandom([
+            `'${text}'에 대한 답이 궁금하구나. 내가 기억해야 할 사실이면 'OO는 XX야'처럼 알려주면 다음부턴 꼭 기억할게!`,
+            `좋은 질문이야${userName ? `, ${userName}` : ""}. 아직 내 로컬 기억엔 정보가 없지만, 네 생각은 어때?`
+          ]);
+        } else {
+          reply = pickRandom([
+            `'${text}'… 그렇구나. 네가 그렇게 느끼거나 생각하는 게 잘 전해져.`,
+            `응, 잘 듣고 있어. '${text}'에 대해서 더 해주고 싶은 이야기 있어?`,
+            `이 ${tod.period}에 너랑 이런 이야기 나누니까 좋다. 기억해 둘 내용이면 '기억해:'라고 해줘.`
+          ]);
+        }
+      }
+
+      miyoeContext.history.push({ role: "user", text }, { role: "bot", text: reply });
+      if (miyoeContext.history.length > 10) miyoeContext.history.splice(0, 2);
+      return reply;
     }
 
     function handleCommand(rawText, sourceLabel = "입력", allowSpeech = true) {
-      const text = rawText.trim();
+      const text = String(rawText || "").trim();
       if (!text) return;
 
       heardText.textContent = `최근 ${sourceLabel}: "${text}"`;
@@ -915,7 +1604,14 @@
         return;
       }
 
-      if (text.includes("스캔 종료") || text.includes("카메라 끄기") || text.includes("스캔 끄기")) {
+      if (
+        text.includes("스캔 종료") ||
+        text.includes("카메라 끄기") ||
+        text.includes("스캔 끄기") ||
+        text.includes("카메라 오프") ||
+        text.includes("카메라오프") ||
+        text.includes("카메라 꺼")
+      ) {
         stopCamera();
         setStatus(isAwake ? "AWAKE" : "STANDBY");
         const msg = "스캔을 종료했어요.";
@@ -926,6 +1622,11 @@
 
       if (text.includes("스위치") || text.includes("카메라 전환") || text.includes("전면") || text.includes("후면")) {
         switchCamera(allowSpeech);
+        return;
+      }
+
+      if (/(QR\s*스캔|큐알\s*스캔|바코드\s*스캔)/i.test(text)) {
+        handleQrScan(allowSpeech);
         return;
       }
 
@@ -959,9 +1660,13 @@
         return;
       }
 
-      if (handleMemoryCommand(text, allowSpeech)) {
-        return;
-      }
+      if (handleMemoryCommand(text, allowSpeech)) return;
+      if (handleNightMode(text, allowSpeech)) return;
+      if (handleFilterCommand(text, allowSpeech)) return;
+      if (handleTodoCommand(text, allowSpeech)) return;
+      if (handleTimerCommand(text, allowSpeech)) return;
+      if (handleTimeDateBattery(text, allowSpeech)) return;
+      if (handleCalculatorAndUnit(text, allowSpeech)) return;
 
       const reply = generateChatReply(text);
       resultText.textContent = reply;
@@ -975,21 +1680,29 @@
       commandInput.value = "";
     }
 
-    document.getElementById("btnStart").addEventListener("click", () => {
-      wakeMiyoe(true);
-    });
+    if (btnStart) {
+      btnStart.addEventListener("click", () => {
+        wakeMiyoe(true);
+      });
+    }
 
-    document.getElementById("btnSend").addEventListener("click", submitTextCommand);
+    if (btnSend) {
+      btnSend.addEventListener("click", submitTextCommand);
+    }
 
-    commandInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        submitTextCommand();
-      }
-    });
+    if (commandInput) {
+      commandInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          submitTextCommand();
+        }
+      });
+    }
 
-    btnDownload.addEventListener("click", () => {
-      downloadLastCapture(true);
-    });
+    if (btnDownload) {
+      btnDownload.addEventListener("click", () => {
+        downloadLastCapture(true);
+      });
+    }
   </script>
 </body>
 </html>
