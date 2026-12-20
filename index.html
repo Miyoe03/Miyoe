@@ -20,8 +20,8 @@ header .ko{color:#38c6d8;font-size:14px;margin-top:4px}
 .badge{border:1px solid var(--c);color:var(--c);border-radius:20px;padding:4px 14px;font-size:12px;cursor:pointer}
 .badge.off{border-color:var(--red);color:var(--red)}
 #stage{position:relative;height:56vh;min-height:340px;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;background:radial-gradient(circle at 50% 55%,#07243a,#030a12 70%)}
-#video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.0;transition:.5s;transform:scaleX(-1)}
-#stage.cam #video{opacity:1}
+#video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none;background:#000;transform:scaleX(-1)}
+#stage.cam #video{display:block}
 #orb{position:relative;width:230px;height:230px;display:flex;align-items:center;justify-content:center;transition:.6s;z-index:2}
 #stage.cam #orb,#stage.view #orb{position:absolute;top:6px;left:6px;transform:scale(.3);transform-origin:top left;z-index:6}
 #vw{position:absolute;inset:0;z-index:4;display:none;flex-direction:column;background:rgba(3,10,18,.97);padding-top:50px}
@@ -114,13 +114,13 @@ body.scanning #scanline{opacity:1;animation:scan 1.6s ease-in-out infinite alter
 
 <script type="module">
 const $=id=>document.getElementById(id);
-const MODEL="gemini-3.5-flash-lite",FALLBACK="gemini-3.8-flash";
+const MODEL="gemini-3.8-flash",FALLBACK="gemini-3.5-flash-lite";
 function ld(k,d){try{return JSON.parse(localStorage.getItem(k))||d}catch{return d}}
 function sv(){try{localStorage.setItem("miyoe_hist",JSON.stringify(history.slice(-40)));localStorage.setItem("miyoe_logs",JSON.stringify(logs.slice(-200)))}catch{}}
 let API="",lang=localStorage.getItem("miyoe_lang")||"ko",micOn=false,rec=null,camOn=false,stream=null,hand=null,history=ld("miyoe_hist",[]),busy=false,gHold=0,gCool=0,logs=ld("miyoe_logs",[]);
 let vs=ld("miyoe_vs",{}),EL="",PW="";const au=new Audio();au.playsInline=true;
 const LANGS={ko:{rec:"ko-KR",n:"한국어"},en:{rec:"en-US",n:"English"},zh:{rec:"zh-CN",n:"中文(普通话)"},ja:{rec:"ja-JP",n:"日本語"},es:{rec:"es-ES",n:"Español"},fr:{rec:"fr-FR",n:"Français"}};
-const SITES={클로드:"https://claude.ai",claude:"https://claude.ai",구글:"https://www.google.com",유튜브:"https://www.youtube.com",깃허브:"https://github.com",깃헙:"https://github.com",네이버:"https://www.naver.com",제미나이:"https://gemini.google.com",스포티파이:"https://open.spotify.com",위키:"https://ko.m.wikipedia.org",위키피디아:"https://ko.m.wikipedia.org",지도:"https://www.openstreetmap.org/export/embed.html?bbox=126.76,37.43,127.18,37.70&layer=mapnik",지메일:"https://mail.google.com",챗지피티:"https://chatgpt.com"};
+const SITES={클로드:"https://claude.ai",메가스터디:"https://www.megastudy.net",메가:"https://www.megastudy.net",claude:"https://claude.ai",구글:"https://www.google.com",유튜브:"https://www.youtube.com",깃허브:"https://github.com",깃헙:"https://github.com",네이버:"https://www.naver.com",제미나이:"https://gemini.google.com",스포티파이:"https://open.spotify.com",위키:"https://ko.m.wikipedia.org",위키피디아:"https://ko.m.wikipedia.org",지도:"https://www.openstreetmap.org/export/embed.html?bbox=126.76,37.43,127.18,37.70&layer=mapnik",지메일:"https://mail.google.com",챗지피티:"https://chatgpt.com"};
 
 /* ---------- 잠금 / 암호화 ---------- */
 const enc=new TextEncoder(),dec=new TextDecoder();
@@ -168,13 +168,13 @@ function sb_(t){if(!("speechSynthesis" in window))return;speechSynthesis.cancel(
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* ---------- Gemini ---------- */
-async function gemini(parts,{search=false,sys=""}={}){
- const body={systemInstruction:{parts:[{text:`너는 'MIYOE'(My Infinite Yearning, One Eternal), 아이언맨의 자비스 같은 개인 AI 비서다. 주인에게 정중하고 침착하게 말한다. 답은 음성으로 읽히므로 짧고 명확하게(보통 2~4문장), 마크다운 없이. 현재 대화 언어: ${LANGS[lang].n}. 반드시 이 언어로 답해라. 한국어로 말할 때 네 이름은 항상 '미여애'로 표기해라(MIYOE나 미요에라고 쓰지 마라). ${sys}`}]},
+async function gemini(parts,{search=false,sys="",tools=false}={}){
+ const body={systemInstruction:{parts:[{text:`너는 'MIYOE'(My Infinite Yearning, One Eternal), 아이언맨의 자비스 같은 개인 AI 비서다. 주인에게 정중하고 침착하게 말한다. 답은 음성으로 읽히므로 짧고 명확하게(보통 2~4문장), 마크다운 없이. 현재 대화 언어: ${LANGS[lang].n}. 반드시 이 언어로 답해라. 카메라 켜기/끄기, 스캔, 지도·사이트 열기는 제공된 함수로 직접 실행하고 절대 못 한다고 하지 마라. 한국어로 말할 때 네 이름은 항상 '미여애'로 표기해라(MIYOE나 미요에라고 쓰지 마라). ${sys}`}]},
   contents:[...history.slice(-10),{role:"user",parts}]};
  let r,j,ns=false;
  const tries=search?[[MODEL,1],[FALLBACK,1],[MODEL,0],[FALLBACK,0]]:[[MODEL,0],[FALLBACK,0]];
  for(const [m,sr] of tries){
-  const b2=sr?{...body,tools:[{google_search:{}}]}:body;
+  const b2=sr?{...body,tools:[{google_search:{}}]}:tools?{...body,tools:[{functionDeclarations:FN}]}:body;
   try{r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`,{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":API},body:JSON.stringify(b2),signal:AbortSignal.timeout(15000)});j=await r.json();}
   catch(e){r={ok:false,status:0};j={error:{message:"응답 시간이 초과되었습니다."}};continue;}
   if(r.ok){ns=!!search&&!sr;break;}
@@ -182,18 +182,46 @@ async function gemini(parts,{search=false,sys=""}={}){
  if(!r.ok)throw new Error(r.status===429?"Gemini 무료 사용 한도를 초과했습니다. 잠시 후 다시 시도해 주세요.":(j.error?.message||r.status));
  const c=j.candidates?.[0];const text=(c?.content?.parts||[]).map(p=>p.text||"").join("").trim();
  const links=(c?.groundingMetadata?.groundingChunks||[]).slice(0,3).map(g=>({u:g.web?.uri,t:g.web?.title||"출처"})).filter(l=>l.u);
- history.push({role:"user",parts:parts.filter(p=>p.text)},{role:"model",parts:[{text}]});sv();
- return{text,links,ns};
+ const call=(c?.content?.parts||[]).find(p=>p.functionCall)?.functionCall;
+ if(text)history.push({role:"user",parts:parts.filter(p=>p.text)},{role:"model",parts:[{text}]});sv();
+ return{text,links,ns,call};
 }
 
+/* ---------- AI 함수 호출 ---------- */
+const O=(p,r)=>({type:"OBJECT",properties:p,required:r});
+const FN=[{name:"camera",description:"카메라를 화면에 켜거나 끈다",parameters:O({on:{type:"BOOLEAN"}},["on"])},
+{name:"scan",description:"카메라로 눈앞의 물체나 글씨를 분석한다",parameters:O({ask:{type:"STRING"}})},
+{name:"open_site",description:"어떤 웹사이트든 연다. 사이트 이름은 name, 공식 주소(https://...)는 url에 반드시 채운다. 장소 지도는 map, 위키 검색은 wiki에 검색어",parameters:O({url:{type:"STRING"},name:{type:"STRING"},map:{type:"STRING"},wiki:{type:"STRING"}})},
+{name:"web_search",description:"최신 정보·뉴스·날씨 등 웹 검색이 필요할 때",parameters:O({q:{type:"STRING"}},["q"])}];
+async function act(c){const a=c.args||{};
+ if(c.name==="camera")return a.on?camStart():camStop();
+ if(c.name==="scan")return scan(a.ask||"이거 뭐야");
+ if(c.name==="open_site"){
+  if(a.map)return openUrl("지도","https://maps.google.com/maps?output=embed&q="+encodeURIComponent(a.map),true);
+  if(a.wiki)return openUrl("위키","https://ko.m.wikipedia.org/w/index.php?search="+encodeURIComponent(a.wiki),true);
+  if(/^https?:\/\//.test(a.url||""))return openUrl(a.name||a.url,a.url,false);
+  const k=Object.keys(SITES).find(k=>(a.name||"").toLowerCase().includes(k));
+  return k?openUrl(k,SITES[k],EMBED[k]):say("그 사이트는 아직 등록되어 있지 않습니다.");}
+ if(c.name==="web_search"){const r=await gemini([{text:a.q}],{search:true});return say(r.text,true,r.links,"SEARCH");}
+}
 /* ---------- 카메라 / 스캔 ---------- */
 async function camStart(){
  if(camOn)return;
- try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user"},audio:false});
-  viewClose();$("video").srcObject=stream;await $("video").play();camOn=true;$("stage").classList.add("cam");say("카메라를 활성화했습니다.");initHand();
- }catch{say("카메라 접근에 실패했습니다. 브라우저 권한을 확인해 주세요.");}
+ if(!navigator.mediaDevices?.getUserMedia)return say("이 주소에서는 카메라를 쓸 수 없습니다. https 주소로 접속해 주세요.");
+ const v=$("video");
+ try{
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user"},audio:false});}
+  catch(e){if(e.name==="NotAllowedError"||e.name==="SecurityError")throw e;stream=await navigator.mediaDevices.getUserMedia({video:true,audio:false});}
+  viewClose();v.muted=true;v.setAttribute("playsinline","");
+  $("stage").classList.add("cam");v.srcObject=stream;
+  try{await v.play()}catch{}
+  camOn=true;say("카메라를 활성화했습니다.");hand?loop():initHand();
+ }catch(e){
+  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
+  $("stage").classList.remove("cam");
+  say(e.name==="NotAllowedError"?"카메라 권한이 거부되었습니다. 주소창 옆 자물쇠에서 카메라를 허용해 주세요.":e.name==="NotFoundError"?"카메라를 찾을 수 없습니다.":e.name==="NotReadableError"?"다른 앱이 카메라를 쓰고 있습니다.":"카메라 오류: "+(e.message||e.name));}
 }
-function camStop(){if(stream)stream.getTracks().forEach(t=>t.stop());camOn=false;$("stage").classList.remove("cam");say("카메라를 종료했습니다.");}
+function camStop(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$("video").srcObject=null;camOn=false;$("stage").classList.remove("cam");say("카메라를 종료했습니다.");}
 function frame(){const v=$("video"),c=document.createElement("canvas");const s=Math.min(1,1024/v.videoWidth);
  c.width=v.videoWidth*s;c.height=v.videoHeight*s;c.getContext("2d").drawImage(v,0,0,c.width,c.height);return c.toDataURL("image/jpeg",.85);}
 async function scan(ask){
@@ -278,8 +306,8 @@ async function handle(raw,voice){
    lang=k;localStorage.setItem("miyoe_lang",k);if(rec&&micOn){rec.lang=LANGS[k].rec;try{rec.stop()}catch{}}
    const hi={ko:"한국어 모드로 전환합니다.",en:"English mode activated. How may I assist you?",zh:"已切换到中文模式。请问有什么需要？",ja:"日本語モードに切り替えました。",es:"Modo español activado.",fr:"Mode français activé."}[k];say(hi);return;}
   if(/무량공처|영역\s*전개/.test(t)){domain();return;}
-  if(/카메라.*(꺼|종료|닫)/.test(t))return camStop();
-  if(/카메라.*(켜|열|시작)|camera on/i.test(t))return camStart();
+  if(/카메라.*(꺼|끄|종료|닫|없애)/.test(t))return camStop();
+  if(/카메라.*(켜|열|시작|띄|보여|틀|on)|camera on/i.test(t))return camStart();
   if(/(스캔|분석|읽어|뭐야|뭔지|무슨 글|글씨|번역|scan)/i.test(t)&&/(스캔|분석|읽어|이거|저거|글씨|scan)/i.test(t)&&!/검색|찾아/.test(t))return scan(t);
   if(/캡처|사진\s*(찍|저장)/.test(t))return capture();
   if(/다운로드/.test(t)){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([logs.join("\n")],{type:"text/plain"}));a.download="miyoe_log.txt";a.click();return say("대화 기록을 다운로드했습니다.");}
@@ -296,14 +324,15 @@ async function handle(raw,voice){
   if(tm){const ms=+tm[1]*(tm[2]==="분"?60000:1000);setTimeout(()=>say("타이머가 종료되었습니다."),ms);return say(`${tm[1]}${tm[2]} 타이머를 설정했습니다.`);}
   const bare=t.replace(/\s/g,"");
   const sk=Object.keys(SITES).find(k=>t.toLowerCase().includes(k));
-  if(sk&&!/검색|찾아|뭐|누구|알려|어때|왜/.test(t)&&(/(들어가|열어|열|켜|가|띄워|보여|틀어|실행|접속|이동|어)\s*[줘요봐라]?$/.test(t)||bare.length<=sk.length+2)){const u=SITES[sk];return ask(sk+" 사이트로 들어갈까요?",()=>openUrl(sk,u,EMBED[sk]));}
+  if(sk&&!/검색|찾아|뭐|누구|알려|어때|왜/.test(t)&&(/(들어가|열어|열|켜|가|띄워|보여|틀어|실행|접속|이동|어)\s*[줘요봐라]?$/.test(t)||bare.length<=sk.length+2)){const u=SITES[sk];return openUrl(sk,u,EMBED[sk]);}
   const dm=t.match(/([a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|kr|ai|dev|app)(?:\/\S*)?)/i);
-  if(dm&&/(들어가|열어|켜|가|띄워|보여|접속|이동)/.test(t))return ask(dm[1]+" 사이트로 들어갈까요?",()=>openUrl(dm[1],"https://"+dm[1],true));
+  if(dm&&/(들어가|열어|켜|가|띄워|보여|접속|이동)/.test(t))return openUrl(dm[1],"https://"+dm[1],false);
   // 일반 대화 / 검색
   state("ANALYZING");show("처리 중...");
   const mem=JSON.parse(localStorage.getItem("miyoe_mem")||"[]");
   const needSearch=/검색|찾아|뉴스|날씨|최신|search|weather|news/i.test(t);
-  const r=await gemini([{text:t}],{search:needSearch,sys:mem.length?"주인이 기억하라고 한 정보: "+mem.join("; "):""});
+  const r=await gemini([{text:t}],{search:needSearch,tools:!needSearch,sys:mem.length?"주인이 기억하라고 한 정보: "+mem.join("; "):""});
+  if(r.call){state(micOn?"LISTENING":"STANDBY");return act(r.call);}
   say((r.ns?"검색 한도가 차서 아는 범위에서 답합니다. ":"")+r.text,true,r.links,needSearch&&!r.ns?"SEARCH":null);
  }catch(e){state(micOn?"LISTENING":"STANDBY");say("오류: "+e.message,false);}
  finally{busy=false;}
@@ -319,8 +348,8 @@ function openUrl(title,u,emb){
  if(emb){const f=document.createElement("iframe");f.src=u;f.allow="fullscreen";viewShow(title,f,u);return say(title+" 화면을 띄웁니다.");}
  const w=window.open(u,"_blank");
  if(w)return say(title+" 사이트를 새 탭으로 엽니다.");
- viewShow(title,cardNode(title+"은(는) 화면 안에 띄울 수 없는 사이트라서 잠시 후 직접 이동합니다. 취소하려면 '취소'라고 말하세요.",[{u,t:title+" 바로 가기"}]));
- say(title+" 사이트로 이동합니다. 취소하려면 취소라고 말하세요.");navT=setTimeout(()=>{location.href=u;},3500);}
+ viewShow(title,cardNode(title+"은(는) 보안상 이 박스 안에 넣을 수 없는 사이트입니다. 아래 버튼을 눌러 새 탭으로 열어 주세요.",[{u,t:title+" 열기"}]),u);
+ say(title+"은(는) 박스 안에 넣을 수 없어서 열기 버튼을 만들어 두었습니다.");}
 $("vc").onclick=viewClose;
 const vp=$("vp");
 function vsave(){localStorage.setItem("miyoe_vs",JSON.stringify(vs));$("vbadge").textContent="VOICE: "+(vs.my&&vs.vid?"MY VOICE":"BASIC");}
