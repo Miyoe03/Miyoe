@@ -55,6 +55,11 @@ body.scanning #scanline{opacity:1;animation:scan 1.6s ease-in-out infinite alter
 @keyframes dark{0%{background:rgba(0,0,0,0)}15%,85%{background:#000}100%{background:rgba(0,0,0,0)}}
 @keyframes glow{0%,20%{opacity:0;transform:scale(.2)}45%{opacity:.9;transform:scale(1)}80%{opacity:.25}100%{opacity:0}}
 @keyframes kanji{0%,40%{opacity:0;transform:scale(1.3)}55%,80%{opacity:1;transform:scale(1)}100%{opacity:0}}
+#vp{position:fixed;inset:0;z-index:60;background:rgba(3,10,18,.92);display:none;align-items:center;justify-content:center}
+#vp label,#vp small{color:var(--dim);font-size:13px}
+#vp button,#vp select,#vp input[type=password]{background:#06344a;border:1px solid #14707c;color:#d8f6fa;border-radius:10px;padding:11px;font-size:15px}
+#vp hr{border:0;border-top:1px solid #14707c;width:100%}
+#vstat{color:#8ff3ff;font-size:13px;min-height:16px}
 </style>
 </head>
 <body>
@@ -69,13 +74,25 @@ body.scanning #scanline{opacity:1;animation:scan 1.6s ease-in-out infinite alter
   <a id="reset" href="#" style="color:#4aa6b4;font-size:12px;display:none">비밀번호/키 초기화</a>
 </div></div>
 
+<div id="vp"><div class="box" style="padding:20px;width:min(94%,440px);max-height:90vh;overflow:auto;display:flex;flex-direction:column;gap:10px">
+<b class="mono" style="color:#8ff3ff">VOICE SETTINGS</b>
+<label>기본 음성</label><select id="vsel"></select>
+<label>속도</label><input id="vrate" type="range" min="0.6" max="1.6" step="0.05">
+<label>높낮이</label><input id="vpitch" type="range" min="0.5" max="1.6" step="0.05">
+<button id="vtest">테스트</button><hr>
+<b>내 목소리 (ElevenLabs 유료 플랜 필요)</b>
+<input id="elk" type="password" placeholder="ElevenLabs API 키" autocomplete="off"><button id="elsave">키 저장</button>
+<small>조용한 곳에서 1분 이상, 평소 말투로 또렷하게 아무 글이나 읽어 주세요.</small>
+<button id="vrec">🎙 녹음 시작</button><button id="vmake">내 목소리 만들기</button>
+<label><input type="checkbox" id="vmy"> 내 목소리로 말하기</label>
+<div id="vstat"></div><button id="vclose">닫기</button></div></div>
 <div id="domain"><div class="k">無量空處</div><div class="s mono">UNLIMITED VOID</div></div>
 
 <div id="app">
   <header class="box">
     <div><b class="mono">MIYOE</b> <small class="mono">My Infinite Yearning, One Eternal</small>
       <div class="ko">나의 무한한 그리움, 영원한 하나뿐인 사람</div></div>
-    <div class="badges"><span id="state" class="badge mono">STANDBY</span><span id="mic" class="badge off mono">MIC: OFF</span></div>
+    <div class="badges"><span id="state" class="badge mono">STANDBY</span><span id="vbadge" class="badge mono">VOICE: BASIC</span><span id="mic" class="badge off mono">MIC: OFF</span></div>
   </header>
   <div id="stage" class="box">
     <video id="video" playsinline muted></video><div id="scanline"></div>
@@ -93,10 +110,11 @@ body.scanning #scanline{opacity:1;animation:scan 1.6s ease-in-out infinite alter
 
 <script type="module">
 const $=id=>document.getElementById(id);
-const MODEL="gemini-2.5-flash";
+const MODEL="gemini-4-hydrogen",FALLBACK="gemini-3.5-flash-lite";
 function ld(k,d){try{return JSON.parse(localStorage.getItem(k))||d}catch{return d}}
 function sv(){try{localStorage.setItem("miyoe_hist",JSON.stringify(history.slice(-40)));localStorage.setItem("miyoe_logs",JSON.stringify(logs.slice(-200)))}catch{}}
 let API="",lang=localStorage.getItem("miyoe_lang")||"ko",micOn=false,rec=null,camOn=false,stream=null,hand=null,history=ld("miyoe_hist",[]),busy=false,gHold=0,gCool=0,logs=ld("miyoe_logs",[]);
+let vs=ld("miyoe_vs",{}),EL="",PW="";const au=new Audio();au.playsInline=true;
 const LANGS={ko:{rec:"ko-KR",n:"한국어"},en:{rec:"en-US",n:"English"},zh:{rec:"zh-CN",n:"中文(普通话)"},ja:{rec:"ja-JP",n:"日本語"},es:{rec:"es-ES",n:"Español"},fr:{rec:"fr-FR",n:"Français"}};
 const SITES={클로드:"https://claude.ai",claude:"https://claude.ai",구글:"https://www.google.com",유튜브:"https://www.youtube.com",깃허브:"https://github.com",깃헙:"https://github.com",네이버:"https://www.naver.com",제미나이:"https://gemini.google.com",스포티파이:"https://open.spotify.com",지메일:"https://mail.google.com",챗지피티:"https://chatgpt.com"};
 
@@ -123,8 +141,9 @@ async function unlock(){
  const pw=$("pw").value;if(!pw)return;$("lerr").textContent="";
  try{
   if(!stored){const k=$("key").value.trim();if(!k){$("lerr").textContent="API 키를 입력하세요.";return;}
-   localStorage.setItem("miyoe_vault",await seal(pw,k));API=k;}
-  else{let ok=false;for(const c of cands(pw)){try{API=await open(c,stored);ok=true;break}catch{}}if(!ok)throw 0;}
+   localStorage.setItem("miyoe_vault",await seal(pw,k));API=k;PW=pw;}
+  else{let ok=false;for(const c of cands(pw)){try{API=await open(c,stored);PW=c;ok=true;break}catch{}}if(!ok)throw 0;}
+  try{const e=localStorage.getItem("miyoe_el");if(e)EL=await open(PW,e);}catch{}
   $("lock").style.display="none";say("인증 완료. 미여애 대기 중입니다."+(logs.length?" 이전 대화 기록을 불러왔습니다.":"")+" 시작 버튼을 눌러 주세요.",false);const lu=[...logs].reverse().find(x=>x.startsWith("USER: "));if(lu)$("last").textContent="최근 입력/음성: "+lu.slice(6);
  }catch{$("lerr").textContent="비밀번호가 올바르지 않습니다.";}
 }
@@ -138,9 +157,15 @@ $("lbtn").onclick=unlock;$("pw").onkeydown=e=>{if(e.key==="Enter")unlock();};
 function state(t){$("state").textContent=t;document.body.classList.toggle("active",t!=="STANDBY");}
 function show(t,links){$("msg").textContent=t;$("links").innerHTML="";(links||[]).forEach(l=>{const a=document.createElement("a");a.href=l.u;a.target="_blank";a.rel="noopener";a.textContent=l.t;$("links").append(a);});}
 function say(t,speak=true,links){show(t,links);logs.push("MIYOE: "+t);sv();if(speak)speak_(t);}
-function speak_(t){if(!("speechSynthesis" in window))return;speechSynthesis.cancel();
- const u=new SpeechSynthesisUtterance(t.replace(/[*#_`]/g,"").replace(/miyoe/gi,lang==="ko"?"미여애":"Mee-yeo-eh"));u.lang=LANGS[lang].rec;u.rate=1.02;
- const v=speechSynthesis.getVoices().find(v=>v.lang.replace("_","-").startsWith(LANGS[lang].rec.slice(0,2)));if(v)u.voice=v;
+async function speak_(t){
+ const clean=t.replace(/[*#_`]/g,"").replace(/miyoe/gi,lang==="ko"?"미여애":"Mee-yeo-eh");
+ if(vs.my&&vs.vid&&EL){try{speechSynthesis.cancel();state("SPEAKING");if(rec)try{rec.stop()}catch{}
+  const r=await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${vs.vid}?output_format=mp3_44100_128`,{method:"POST",headers:{"xi-api-key":EL,"Content-Type":"application/json"},body:JSON.stringify({text:clean,model_id:"eleven_multilingual_v2"})});
+  if(!r.ok)throw 0;au.src=URL.createObjectURL(await r.blob());au.onended=()=>state(micOn?"LISTENING":"STANDBY");await au.play();return;}catch{state(micOn?"LISTENING":"STANDBY");}}
+ sb_(t);}
+function sb_(t){if(!("speechSynthesis" in window))return;speechSynthesis.cancel();
+ const u=new SpeechSynthesisUtterance(t.replace(/[*#_`]/g,"").replace(/miyoe/gi,lang==="ko"?"미여애":"Mee-yeo-eh"));u.lang=LANGS[lang].rec;u.rate=vs.rate||1.02;u.pitch=vs.pitch||1;
+ const v=speechSynthesis.getVoices().find(v=>vs.voice&&v.name===vs.voice)||speechSynthesis.getVoices().find(v=>v.lang.replace("_","-").startsWith(LANGS[lang].rec.slice(0,2)));if(v)u.voice=v;
  u.onstart=()=>{state("SPEAKING");if(rec)try{rec.stop()}catch{}};u.onend=()=>{state(micOn?"LISTENING":"STANDBY");};speechSynthesis.speak(u);}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -149,8 +174,12 @@ async function gemini(parts,{search=false,sys=""}={}){
  const body={systemInstruction:{parts:[{text:`너는 'MIYOE'(My Infinite Yearning, One Eternal), 아이언맨의 자비스 같은 개인 AI 비서다. 주인에게 정중하고 침착하게 말한다. 답은 음성으로 읽히므로 짧고 명확하게(보통 2~4문장), 마크다운 없이. 현재 대화 언어: ${LANGS[lang].n}. 반드시 이 언어로 답해라. 한국어로 말할 때 네 이름은 항상 '미여애'로 표기해라(MIYOE나 미요에라고 쓰지 마라). ${sys}`}]},
   contents:[...history.slice(-10),{role:"user",parts}]};
  if(search)body.tools=[{google_search:{}}];
- const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":API},body:JSON.stringify(body)});
- const j=await r.json();if(!r.ok)throw new Error(j.error?.message||r.status);
+ let r,j;
+ for(const [m,tc] of [[MODEL,1],[MODEL,0],[FALLBACK,0]]){
+  const b2=tc?{...body,generationConfig:{thinkingConfig:{thinkingLevel:"low"}}}:body;
+  r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`,{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":API},body:JSON.stringify(b2)});
+  j=await r.json();if(r.ok||[401,403,429].includes(r.status))break;}
+ if(!r.ok)throw new Error(j.error?.message||r.status);
  const c=j.candidates?.[0];const text=(c?.content?.parts||[]).map(p=>p.text||"").join("").trim();
  const links=(c?.groundingMetadata?.groundingChunks||[]).slice(0,3).map(g=>({u:g.web?.uri,t:g.web?.title||"출처"})).filter(l=>l.u);
  history.push({role:"user",parts:parts.filter(p=>p.text)},{role:"model",parts:[{text}]});sv();
@@ -215,13 +244,13 @@ function micStart(){
  micOn=true;$("mic").textContent="MIC: ON";$("mic").classList.remove("off");
  rec=new SR();rec.lang=LANGS[lang].rec;rec.continuous=true;rec.interimResults=false;
  rec.onresult=e=>{const t=e.results[e.results.length-1][0].transcript.trim();if(t)handle(t,true);};
- rec.onend=()=>{if(micOn&&!speechSynthesis.speaking)setTimeout(()=>{try{rec.start()}catch{}},300);};
+ rec.onend=()=>{if(micOn&&!speechSynthesis.speaking&&au.paused)setTimeout(()=>{try{rec.start()}catch{}},300);};
  rec.onerror=()=>{};
  try{rec.start();state("LISTENING");}catch{}
 }
 function micStop(){micOn=false;$("mic").textContent="MIC: OFF";$("mic").classList.add("off");if(rec)try{rec.stop()}catch{}state("STANDBY");}
 $("mic").onclick=()=>micOn?micStop():micStart();
-setInterval(()=>{if(micOn&&rec&&!speechSynthesis.speaking)try{rec.start()}catch{}},2500);
+setInterval(()=>{if(micOn&&rec&&!speechSynthesis.speaking&&au.paused)try{rec.start()}catch{}},2500);
 speechSynthesis.onvoiceschanged=()=>{};
 
 /* ---------- 명령 처리 ---------- */
@@ -231,6 +260,9 @@ async function handle(raw,voice){
  $("last").textContent="최근 입력/음성: "+raw;logs.push("USER: "+raw);sv();
  if(busy)return;busy=true;
  try{
+  if(/내\s*목소리/.test(t)){if(vs.vid){vs.my=true;vsave();return say("내 목소리로 전환합니다.");}vopen();return say("먼저 목소리를 등록해야 합니다. 설정 창을 열었습니다.");}
+  if(/기본\s*(목소리|음성)/.test(t)){vs.my=false;vsave();return say("기본 목소리로 전환합니다.");}
+  if(/(목소리|음성).*(설정|바꿔|변경)/.test(t)){vopen();return say("목소리 설정 창을 열었습니다.");}
   const lm=t.match(/(영어|중국어|일본어|스페인어|프랑스어|한국어|english|chinese)\s*모드/i);
   if(lm){const k={영어:"en",english:"en",중국어:"zh",chinese:"zh",일본어:"ja",스페인어:"es",프랑스어:"fr",한국어:"ko"}[lm[1].toLowerCase()];
    lang=k;localStorage.setItem("miyoe_lang",k);if(rec&&micOn){rec.lang=LANGS[k].rec;try{rec.stop()}catch{}}
@@ -261,13 +293,47 @@ async function handle(raw,voice){
   const needSearch=/검색|찾아|알려|뉴스|날씨|최신|얼마|누구|무엇|뭐야|search|find|weather|news/i.test(t);
   const r=await gemini([{text:t}],{search:needSearch,sys:mem.length?"주인이 기억하라고 한 정보: "+mem.join("; "):""});
   say(r.text,true,r.links);
- }catch(e){say("오류: "+e.message,false);}
+ }catch(e){state(micOn?"LISTENING":"STANDBY");say("오류: "+e.message,false);}
  finally{busy=false;}
 }
 
+const vp=$("vp");
+function vsave(){localStorage.setItem("miyoe_vs",JSON.stringify(vs));$("vbadge").textContent="VOICE: "+(vs.my&&vs.vid?"MY VOICE":"BASIC");}
+function vfill(){const sel=$("vsel");sel.innerHTML="";const pre=LANGS[lang].rec.slice(0,2);speechSynthesis.getVoices().filter(v=>v.lang.toLowerCase().startsWith(pre)).forEach(v=>{const o=document.createElement("option");o.value=o.textContent=v.name;if(v.name===vs.voice)o.selected=true;sel.append(o);});}
+function vopen(){vfill();$("vrate").value=vs.rate||1;$("vpitch").value=vs.pitch||1;$("vmy").checked=!!vs.my;$("vstat").textContent=vs.vid?"내 목소리 등록됨":"등록된 내 목소리 없음";vp.style.display="flex";}
+vsave();
+$("vbadge").onclick=vopen;$("vclose").onclick=()=>{vp.style.display="none";};
+$("vsel").onchange=e=>{vs.voice=e.target.value;vsave();};
+$("vrate").oninput=e=>{vs.rate=+e.target.value;vsave();};
+$("vpitch").oninput=e=>{vs.pitch=+e.target.value;vsave();};
+$("vmy").onchange=e=>{vs.my=e.target.checked;vsave();};
+$("vtest").onclick=()=>speak_(lang==="ko"?"안녕하세요. 미여애입니다. 목소리 테스트 중입니다.":"Hello, this is a voice test.");
+$("elsave").onclick=async()=>{const v=$("elk").value.trim();if(!v)return;try{localStorage.setItem("miyoe_el",await seal(PW,v));EL=v;$("elk").value="";$("vstat").textContent="키를 암호화해서 저장했습니다.";}catch{$("vstat").textContent="저장 실패";}};
+let mr=null,chunks=[],blob=null,rt=0,rtimer=null;
+$("vrec").onclick=async()=>{
+ if(mr&&mr.state==="recording"){mr.stop();return;}
+ try{const wasOn=micOn;if(micOn)micStop();
+  const st=await navigator.mediaDevices.getUserMedia({audio:true});
+  const mt=MediaRecorder.isTypeSupported("audio/webm")?"audio/webm":"audio/mp4";
+  mr=new MediaRecorder(st,{mimeType:mt});chunks=[];
+  mr.ondataavailable=e=>chunks.push(e.data);
+  mr.onstop=()=>{st.getTracks().forEach(t=>t.stop());clearInterval(rtimer);blob=new Blob(chunks,{type:mt});$("vrec").textContent="🎙 다시 녹음";$("vstat").textContent="녹음 완료 ("+rt+"초). '내 목소리 만들기'를 누르세요.";if(wasOn)micStart();};
+  rt=0;mr.start();$("vrec").textContent="■ 녹음 종료";rtimer=setInterval(()=>{rt++;$("vstat").textContent="녹음 중... "+rt+"초 (60초 이상 권장)";},1000);
+ }catch{$("vstat").textContent="마이크 권한을 확인해 주세요.";}
+};
+$("vmake").onclick=async()=>{
+ if(!EL)return void($("vstat").textContent="ElevenLabs 키를 먼저 저장하세요.");
+ if(!blob)return void($("vstat").textContent="먼저 녹음하세요.");
+ $("vstat").textContent="목소리 생성 중...";
+ try{const fd=new FormData();fd.append("name","MIYOE-me");fd.append("files",blob,blob.type.includes("webm")?"me.webm":"me.m4a");
+  const r=await fetch("https://api.elevenlabs.io/v1/voices/add",{method:"POST",headers:{"xi-api-key":EL},body:fd});
+  const j=await r.json();if(!r.ok)throw new Error(typeof j.detail==="string"?j.detail:(j.detail?.message||r.status));
+  vs.vid=j.voice_id;vs.my=true;$("vmy").checked=true;vsave();$("vstat").textContent="완료! 이제 내 목소리로 말합니다.";
+ }catch(e){$("vstat").textContent="실패: "+e.message;}
+};
 $("send").onclick=()=>{const v=$("cmd").value.trim();if(v){$("cmd").value="";handle(v);}};
 $("cmd").onkeydown=e=>{if(e.key==="Enter")$("send").click();};
-$("start").onclick=()=>{$("start").style.display="none";speechSynthesis.speak(new SpeechSynthesisUtterance(""));say("미여애 시스템 가동. 무엇을 도와드릴까요?");micStart();};
+$("start").onclick=()=>{$("start").style.display="none";speechSynthesis.speak(new SpeechSynthesisUtterance(""));au.src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";au.play().catch(()=>{});say("미여애 시스템 가동. 무엇을 도와드릴까요?");micStart();};
 </script>
 </body>
 </html>
