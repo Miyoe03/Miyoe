@@ -276,7 +276,7 @@ function drawHands(L,hit){const c=$("hc"),v=$("video"),W=c.clientWidth,H=c.clien
 function loop(){
  if(!camOn||!hand)return;
  const v=$("video");
- if(v.readyState>=2){try{const r=hand.detectForVideo(v,performance.now());
+ if(v.readyState>=2&&!dBusy&&performance.now()-lt>45){lt=performance.now();try{const r=hand.detectForVideo(v,performance.now());
   const hasG=Object.keys(gDB).length>0,hit=r.landmarks.length===1&&r.landmarks.some(isGojo);drawHands(r.landmarks,hit);sealStep(r.landmarks);if(hasG&&!train)gestStep(r.landmarks);gHold=hit?gHold+1:0;
   sHold=isShrine(r.landmarks)?sHold+1:0;if(!hasG&&!dBusy&&!sCur&&Date.now()>gCool&&(gHold>=8||sHold>=8)){const k=sHold>=8?"shrine":"void";gCool=Date.now()+8000;gHold=sHold=0;domain(k);}}catch{}}
  requestAnimationFrame(loop);
@@ -286,14 +286,14 @@ const META={void:["無量空處","UNLIMITED VOID","영역전개. 무량공처.",
 const SEALS=["자","축","인","묘","진","사","오","미","신","유","술","해"],HJ={자:"子",축:"丑",인:"寅",묘:"卯",진:"辰",사:"巳",오:"午",미:"未",신:"申",유:"酉",술:"戌",해:"亥"};
 try{document.fonts.load('900 100px "Noto Serif JP"',"子丑寅卯辰巳午未申酉戌亥")}catch{}
 const JUTSU=[{k:"chidori",s:["축","묘","신"]},{k:"suiton",s:["인","축","신","묘","미","해","축","오","술","인","신","인","사","인","축","신","묘"]}];
-let gDB=ld("miyoe_gest",{}),gPrev="",gN=0,sealDB=ld("miyoe_seals",{}),sBuf=[],sLast=0,sCur="",sCnt=0,train=null;
-function feat(L){const H=L.map(l=>{const w=l[0],s=d(l[0],l[9])||1;return{w,s,v:l.flatMap(q=>[(q.x-w.x)/s,(q.y-w.y)/s])}}).sort((a,b)=>a.w.x-b.w.x);
+let gDB=ld("miyoe_gest2",{}),gPrev="",gN=0,sealDB=ld("miyoe_seals2",{}),sBuf=[],sLast=0,sCur="",sCnt=0,train=null;
+function feat(L){const H=L.map(l=>{const w=l[0],s=d(l[0],l[9])||1,a=-Math.PI/2-Math.atan2(l[9].y-w.y,l[9].x-w.x),ca=Math.cos(a),sa=Math.sin(a);return{w,s,v:l.flatMap(q=>{const x=(q.x-w.x)/s,y=(q.y-w.y)/s;return[x*ca-y*sa,x*sa+y*ca]})}}).sort((a,b)=>a.w.x-b.w.x);
  const v=H.flatMap(h=>h.v);if(H.length>1)v.push((H[1].w.x-H[0].w.x)/H[0].s,(H[1].w.y-H[0].w.y)/H[0].s);return{n:H.length,v};}
 const dist=(a,b)=>a.reduce((t,x,i)=>t+Math.abs(x-b[i]),0)/a.length;
 function classify(L,DB=sealDB){if(!L.length)return"";const f=feat(L);let best=["",9],sec=9;
  for(const k in DB)for(const m of DB[k]){if(m.n!==f.n)continue;const e=dist(f.v,m.v);
   if(e<best[1]){if(best[0]!==k)sec=best[1];best=[k,e];}else if(k!==best[0]&&e<sec)sec=e;}
- return best[1]<0.22&&sec>best[1]*1.2?best[0]:"";}
+ return best[1]<0.3&&sec>best[1]*1.1?best[0]:"";}
 function showSeal(c){const e=$("seal");e.innerHTML=HJ[c]+"<small>"+c+" · "+sBuf.map(x=>HJ[x]).join(" → ")+"</small>";e.classList.add("on");clearTimeout(showSeal.t);showSeal.t=setTimeout(()=>e.classList.remove("on"),900);}
 function sealStep(L){
  if(train)return train.step(L);
@@ -301,7 +301,7 @@ function sealStep(L){
  const c=classify(L),now=Date.now();
  if(!c){sCnt=0;sCur="";return;}
  if(c===sCur)sCnt++;else{sCur=c;sCnt=1;}
- if(sCnt===6){if(now-sLast>6000)sBuf=[];sLast=now;sBuf=[...sBuf,c].slice(-20);showSeal(c);
+ if(sCnt===4){if(now-sLast>6000)sBuf=[];sLast=now;sBuf=[...sBuf,c].slice(-20);showSeal(c);
   const j=JUTSU.find(j=>j.s.length<=sBuf.length&&j.s.every((x,i)=>x===sBuf[sBuf.length-j.s.length+i]));
   if(j){sBuf=[];domain(j.k);}}
 }
@@ -310,15 +310,15 @@ function gestStep(L){const c=classify(L,gDB);gN=c&&c===gPrev?gN+1:(c?1:0);gPrev=
 function gestTrain(k){
  if(!camOn)return say("먼저 카메라를 켜 주세요.");if(!hand)return say("손 인식을 불러오는 중입니다. 잠시 후 다시 말해 주세요.");
  let buf=[],t0=Date.now();say((k==="void"?"무량공처":"복마어주자")+" 손동작을 맺고 유지해 주세요. 5초 뒤부터 저장합니다. 저장 중에 손을 아주 조금씩 움직여 주세요.");
- train={step(L){if(Date.now()-t0<5000||!L.length)return;buf.push(feat(L));if(buf.length>=15){gDB[k]=buf;try{localStorage.setItem("miyoe_gest",JSON.stringify(gDB))}catch{}train=null;say("손동작을 등록했습니다.");}}};}
+ train={step(L){if(Date.now()-t0<5000||!L.length)return;buf.push(feat(L));if(buf.length>=15){gDB[k]=buf;try{localStorage.setItem("miyoe_gest2",JSON.stringify(gDB))}catch{}train=null;say("손동작을 등록했습니다.");}}};}
 function sealTrain(){
  if(!camOn)return say("먼저 카메라를 켜 주세요.");
  if(!hand)return say("손 인식을 불러오는 중입니다. 잠시 후 다시 말해 주세요.");
  let i=0,buf=[],t0=0;const db={};
- const next=()=>{if(i>=SEALS.length){sealDB=db;try{localStorage.setItem("miyoe_seals",JSON.stringify(db))}catch{}train=null;return say("인 등록을 마쳤습니다. 이제 인을 맺어 보세요.");}
+ const next=()=>{if(i>=SEALS.length){sealDB=db;try{localStorage.setItem("miyoe_seals2",JSON.stringify(db))}catch{}train=null;return say("인 등록을 마쳤습니다. 이제 인을 맺어 보세요.");}
   buf=[];t0=Date.now();say(`${SEALS[i]} 인을 맺고 유지해 주세요. ${i+1}번째, 총 12개입니다.`);};
  train={step(L){if(Date.now()-t0<4500||!L.length)return;buf.push(feat(L));if(buf.length>=8){db[SEALS[i]]=buf;i++;next();}}};next();}
-let dBusy=false,sHold=0,facing="user",lastSaid="",mute=0;
+let dBusy=false,sHold=0,facing="user",lastSaid="",mute=0,lt=0;
 const nz=x=>x.toLowerCase().replace(/[^0-9a-z가-힣]/g,"");
 function echo(t){const a=nz(t),b=nz(lastSaid);if(a.length<2||!b)return false;if(b.includes(a))return true;let h=0;for(let i=0;i<a.length-1;i++)if(b.includes(a.substr(i,2)))h++;return h/(a.length-1)>.7;}
 function isShrine(L){if(L.length<2)return false;
@@ -337,7 +337,7 @@ function world(kind){const V=kind==="void";return new Promise(res=>{
  const c=$("dw"),x=c.getContext("2d");c.width=innerWidth;c.height=innerHeight;c.style.display="block";c.style.opacity=0;
  requestAnimationFrame(()=>{c.style.transition="opacity 1s";c.style.opacity=1});
  const W=c.width,H=c.height,cx=W/2,cy=H/2,T0=performance.now(),u=Math.min(W,H)/90;
- const S=Array.from({length:V?420:90},()=>({x:(Math.random()-.5)*2*W,y:(Math.random()-.5)*2*H,z:Math.random()*W,h:Math.random()}));
+ const S=Array.from({length:V?260:90},()=>({x:(Math.random()-.5)*2*W,y:(Math.random()-.5)*2*H,z:Math.random()*W,h:Math.random()}));
  let sl=[],ls=0;
  const roof=(w,y)=>{x.beginPath();x.moveTo(-w-6,y-5);x.quadraticCurveTo(-w*.5,y+2,0,y-6);x.quadraticCurveTo(w*.5,y+2,w+6,y-5);x.lineTo(w,y+2);x.lineTo(-w,y+2);x.closePath();x.fill();x.stroke();};
  (function f(now){const t=now-T0;
@@ -351,7 +351,7 @@ function world(kind){const V=kind==="void";return new Promise(res=>{
   }else if(kind==="chidori"){
    x.fillStyle="rgba(0,4,16,.35)";x.fillRect(0,0,W,H);
    if(Math.random()<.2){x.fillStyle="rgba(200,230,255,.35)";x.fillRect(0,0,W,H);}
-   x.shadowColor="#6cf";x.shadowBlur=18;x.lineCap="round";
+   x.shadowColor="#6cf";x.shadowBlur=8;x.lineCap="round";
    for(let b=0;b<7;b++){let px=cx,py=cy,a=Math.random()*6.28;x.beginPath();x.moveTo(px,py);
     for(let n=0;n<14;n++){a+=(Math.random()-.5)*1.2;px+=Math.cos(a)*W*.06;py+=Math.sin(a)*W*.06;x.lineTo(px,py);}
     x.strokeStyle=`rgba(${180+Math.random()*75|0},235,255,${.5+Math.random()*.5})`;x.lineWidth=1+Math.random()*3;x.stroke();}
@@ -373,7 +373,7 @@ function world(kind){const V=kind==="void";return new Promise(res=>{
    x.fillStyle="#e8e0d0";x.beginPath();x.arc(0,-52,4,0,7);x.fill();x.fillRect(-2,-49,4,3);x.fillStyle="#000";x.fillRect(-2.4,-53,1.6,1.6);x.fillRect(.8,-53,1.6,1.6);
    x.restore();
    if(now-ls>90){ls=now;sl.push({x:Math.random()*W,y:Math.random()*H,a:Math.random()*Math.PI,l:W*(.4+Math.random()*.6),t:now})}
-   sl=sl.filter(q=>now-q.t<220);x.shadowColor="#f00";x.shadowBlur=14;x.lineWidth=2;
+   sl=sl.filter(q=>now-q.t<220);x.shadowColor="#f00";x.shadowBlur=6;x.lineWidth=2;
    sl.forEach(q=>{x.strokeStyle=`rgba(255,255,255,${1-(now-q.t)/220})`;x.beginPath();x.moveTo(q.x,q.y);x.lineTo(q.x+Math.cos(q.a)*q.l,q.y+Math.sin(q.a)*q.l);x.stroke();});x.shadowBlur=0;
   }
   requestAnimationFrame(f);})(T0);
@@ -420,7 +420,7 @@ async function handle(raw,voice){
    lang=k;localStorage.setItem("miyoe_lang",k);if(rec&&micOn){rec.lang=LANGS[k].rec;try{rec.stop()}catch{}}
    const hi={ko:"한국어 모드로 전환합니다.",en:"English mode activated. How may I assist you?",zh:"已切换到中文模式。请问有什么需要？",ja:"日本語モードに切り替えました。",es:"Modo español activado.",fr:"Mode français activé."}[k];say(hi);return;}
   if(/(무량공처|복마어주자|복마).*(등록|학습)/.test(t))return gestTrain(/무량/.test(t)?"void":"shrine");
-  if(/손동작.*(초기화|삭제)/.test(t)){gDB={};localStorage.removeItem("miyoe_gest");return say("등록한 영역전개 손동작을 지웠습니다.");}
+  if(/손동작.*(초기화|삭제)/.test(t)){gDB={};localStorage.removeItem("miyoe_gest2");return say("등록한 영역전개 손동작을 지웠습니다.");}
   if(/인\s*(등록|학습|훈련)/.test(t))return sealTrain();
   if(/인\s*(알려|종류|목록)/.test(t))return say("인은 자, 축, 인, 묘, 진, 사, 오, 미, 신, 유, 술, 해 열두 개입니다. 치도리는 축 묘 신, 수둔 대폭포의 술은 인 축 신 묘 미 해 축 오 술 인 신 인 사 인 축 신 묘입니다.");
   if(/복마\s*어주자|伏魔/.test(t)){domain("shrine");return;}
