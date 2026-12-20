@@ -21,7 +21,7 @@ header .ko{color:#38c6d8;font-size:14px;margin-top:4px}
 .badge.off{border-color:var(--red);color:var(--red)}
 #stage{position:relative;height:56vh;min-height:340px;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;background:radial-gradient(circle at 50% 55%,#07243a,#030a12 70%)}
 #video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.0;transition:.5s;transform:scaleX(-1)}
-#stage.cam #video{opacity:.75}
+#stage.cam #video{opacity:1}
 #orb{position:relative;width:230px;height:230px;display:flex;align-items:center;justify-content:center;transition:.6s;z-index:2}
 #stage.cam #orb,#stage.view #orb{position:absolute;top:6px;left:6px;transform:scale(.3);transform-origin:top left;z-index:6}
 #vw{position:absolute;inset:0;z-index:4;display:none;flex-direction:column;background:rgba(3,10,18,.97);padding-top:50px}
@@ -171,24 +171,26 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function gemini(parts,{search=false,sys=""}={}){
  const body={systemInstruction:{parts:[{text:`너는 'MIYOE'(My Infinite Yearning, One Eternal), 아이언맨의 자비스 같은 개인 AI 비서다. 주인에게 정중하고 침착하게 말한다. 답은 음성으로 읽히므로 짧고 명확하게(보통 2~4문장), 마크다운 없이. 현재 대화 언어: ${LANGS[lang].n}. 반드시 이 언어로 답해라. 한국어로 말할 때 네 이름은 항상 '미여애'로 표기해라(MIYOE나 미요에라고 쓰지 마라). ${sys}`}]},
   contents:[...history.slice(-10),{role:"user",parts}]};
- if(search)body.tools=[{google_search:{}}];
- let r,j;
- for(const [m,tc] of [[MODEL,0],[FALLBACK,0]]){
-  const b2=tc?{...body,generationConfig:{thinkingConfig:{thinkingLevel:"low"}}}:body;
-  r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`,{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":API},body:JSON.stringify(b2),signal:AbortSignal.timeout(15000)});
-  j=await r.json();if(r.ok||[401,403,429].includes(r.status))break;}
- if(!r.ok)throw new Error(j.error?.message||r.status);
+ let r,j,ns=false;
+ const tries=search?[[MODEL,1],[FALLBACK,1],[MODEL,0],[FALLBACK,0]]:[[MODEL,0],[FALLBACK,0]];
+ for(const [m,sr] of tries){
+  const b2=sr?{...body,tools:[{google_search:{}}]}:body;
+  try{r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`,{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":API},body:JSON.stringify(b2),signal:AbortSignal.timeout(15000)});j=await r.json();}
+  catch(e){r={ok:false,status:0};j={error:{message:"응답 시간이 초과되었습니다."}};continue;}
+  if(r.ok){ns=!!search&&!sr;break;}
+  if([401,403].includes(r.status))break;}
+ if(!r.ok)throw new Error(r.status===429?"Gemini 무료 사용 한도를 초과했습니다. 잠시 후 다시 시도해 주세요.":(j.error?.message||r.status));
  const c=j.candidates?.[0];const text=(c?.content?.parts||[]).map(p=>p.text||"").join("").trim();
  const links=(c?.groundingMetadata?.groundingChunks||[]).slice(0,3).map(g=>({u:g.web?.uri,t:g.web?.title||"출처"})).filter(l=>l.u);
  history.push({role:"user",parts:parts.filter(p=>p.text)},{role:"model",parts:[{text}]});sv();
- return{text,links};
+ return{text,links,ns};
 }
 
 /* ---------- 카메라 / 스캔 ---------- */
 async function camStart(){
  if(camOn)return;
  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user"},audio:false});
-  $("video").srcObject=stream;await $("video").play();camOn=true;$("stage").classList.add("cam");say("카메라를 활성화했습니다.");initHand();
+  viewClose();$("video").srcObject=stream;await $("video").play();camOn=true;$("stage").classList.add("cam");say("카메라를 활성화했습니다.");initHand();
  }catch{say("카메라 접근에 실패했습니다. 브라우저 권한을 확인해 주세요.");}
 }
 function camStop(){if(stream)stream.getTracks().forEach(t=>t.stop());camOn=false;$("stage").classList.remove("cam");say("카메라를 종료했습니다.");}
@@ -254,6 +256,11 @@ speechSynthesis.onvoiceschanged=()=>{};
 /* ---------- 명령 처리 ---------- */
 async function handle(raw,voice){
  let t=raw.replace(/^\s*(미여애야|미여애|미요에야|미요에|미여에|미여얘|미여아|미애|miyoe)[,\s]*/i,"").trim();
+ const yn=raw.replace(/^(미여애야?|미요에야?)[,\s]*/,"").replace(/[.,!?~\s]/g,"");
+ if(pend){const f=pend;
+  if(/^(응+|어+|네+|넹|예|그래|좋아|ㅇㅇ|웅|오케이|ok|okay|yes|열어|들어가|해줘|해|가|가줘)$/i.test(yn)){pend=null;clearTimeout(pendT);$("last").textContent="최근 입력/음성: "+raw;f();return;}
+  if(/^(아니+|아니요|아뇨|노|싫어|취소|하지마|됐어|안해|no)/i.test(yn)){pend=null;clearTimeout(pendT);return say("취소했습니다.");}
+  pend=null;}
  t=t.replace(/^(어+|음+|저기|그|야|자|좀)[,.\s]+/,"").trim();
  if(!t){say(lang==="ko"?"네, 말씀하세요.":"Yes?");return;}
  $("last").textContent="최근 입력/음성: "+raw;logs.push("USER: "+raw);sv();
@@ -262,7 +269,10 @@ async function handle(raw,voice){
   if(/기본\s*(목소리|음성)/.test(t)){vs.my=false;vsave();return say("기본 목소리로 전환합니다.");}
   if(/(목소리|음성).*(설정|바꿔|변경)/.test(t)){vopen();return say("목소리 설정 창을 열었습니다.");}
   if(/^(취소|그만|멈춰)$/.test(t)){clearTimeout(navT);return say("취소했습니다.");}
-  if(/^(닫아|닫기|화면 ?닫아|창 ?닫아|돌아가|홈)( ?줘)?$/.test(t)){viewClose();return say("화면을 닫았습니다.");}
+  if(!/카메라/.test(t)&&((t.length<=14&&/(닫아|닫기|닫어|꺼 ?줘|꺼$|끄|없애|치워|숨겨)/.test(t)&&!/마이크|음성|소리/.test(t))||/^(돌아가|홈)( ?줘)?$/.test(t))){
+   if($("vw").style.display==="flex"){viewClose();return say("닫았습니다.");}
+   if(camOn){camStop();return;}
+   return say("닫을 화면이 없습니다.");}
   const lm=t.match(/(영어|중국어|일본어|스페인어|프랑스어|한국어|english|chinese)\s*모드/i);
   if(lm){const k={영어:"en",english:"en",중국어:"zh",chinese:"zh",일본어:"ja",스페인어:"es",프랑스어:"fr",한국어:"ko"}[lm[1].toLowerCase()];
    lang=k;localStorage.setItem("miyoe_lang",k);if(rec&&micOn){rec.lang=LANGS[k].rec;try{rec.stop()}catch{}}
@@ -286,20 +296,21 @@ async function handle(raw,voice){
   if(tm){const ms=+tm[1]*(tm[2]==="분"?60000:1000);setTimeout(()=>say("타이머가 종료되었습니다."),ms);return say(`${tm[1]}${tm[2]} 타이머를 설정했습니다.`);}
   const bare=t.replace(/\s/g,"");
   const sk=Object.keys(SITES).find(k=>t.toLowerCase().includes(k));
-  if(sk&&!/검색|찾아|뭐|누구|알려|어때|왜/.test(t)&&(/(들어가|열어|열|켜|가|띄워|보여|틀어|실행|접속|이동|어)\s*[줘요봐라]?$/.test(t)||bare.length<=sk.length+2)){const u=SITES[sk];return openUrl(sk,u,EMBED[sk]);}
+  if(sk&&!/검색|찾아|뭐|누구|알려|어때|왜/.test(t)&&(/(들어가|열어|열|켜|가|띄워|보여|틀어|실행|접속|이동|어)\s*[줘요봐라]?$/.test(t)||bare.length<=sk.length+2)){const u=SITES[sk];return ask(sk+" 사이트로 들어갈까요?",()=>openUrl(sk,u,EMBED[sk]));}
   const dm=t.match(/([a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|kr|ai|dev|app)(?:\/\S*)?)/i);
-  if(dm&&/(들어가|열어|켜|가|띄워|보여|접속|이동)/.test(t))return openUrl(dm[1],"https://"+dm[1],true);
+  if(dm&&/(들어가|열어|켜|가|띄워|보여|접속|이동)/.test(t))return ask(dm[1]+" 사이트로 들어갈까요?",()=>openUrl(dm[1],"https://"+dm[1],true));
   // 일반 대화 / 검색
   state("ANALYZING");show("처리 중...");
   const mem=JSON.parse(localStorage.getItem("miyoe_mem")||"[]");
   const needSearch=/검색|찾아|뉴스|날씨|최신|search|weather|news/i.test(t);
   const r=await gemini([{text:t}],{search:needSearch,sys:mem.length?"주인이 기억하라고 한 정보: "+mem.join("; "):""});
-  say(r.text,true,r.links,needSearch?"SEARCH":null);
+  say((r.ns?"검색 한도가 차서 아는 범위에서 답합니다. ":"")+r.text,true,r.links,needSearch&&!r.ns?"SEARCH":null);
  }catch(e){state(micOn?"LISTENING":"STANDBY");say("오류: "+e.message,false);}
  finally{busy=false;}
 }
 
-let navT=0;const EMBED={위키:true,위키피디아:true,지도:true};
+let navT=0,pend=null,pendT=0;
+function ask(q,fn){pend=fn;clearTimeout(pendT);pendT=setTimeout(()=>{pend=null},20000);say(q+" 맞으면 어, 아니면 아니라고 말해 주세요.");}const EMBED={위키:true,위키피디아:true,지도:true};
 function viewShow(title,node,url,mini){const w=$("vw");$("vt").textContent=title;const b=$("vb");b.innerHTML="";b.append(node);
  $("vx").style.display=url?"inline":"none";if(url)$("vx").href=url;w.classList.toggle("mini",!!mini);w.style.display="flex";$("stage").classList.add("view");}
 function viewClose(){clearTimeout(navT);$("vw").style.display="none";$("vb").innerHTML="";$("stage").classList.remove("view");}
