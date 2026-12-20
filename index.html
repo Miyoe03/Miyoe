@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>MIYOE</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@900&text=%E7%84%A1%E9%87%8F%E7%A9%BA%E8%99%95%E4%BC%8F%E9%AD%94%E5%BE%A1%E5%BB%9A%E5%AD%90%E5%8D%83%E9%B3%A5%E6%B0%B4%E9%81%81%E3%83%BB%E5%A4%A7%E7%80%91%E5%B8%83%E3%81%AE%E8%A1%93&display=block">
 <style>
 :root{--c:#19d3e6;--bg:#030a12;--dim:#5fa8b4;--red:#e0607a}
 *{box-sizing:border-box}
@@ -22,6 +23,9 @@ header .ko{color:#38c6d8;font-size:14px;margin-top:4px}
 #stage{position:relative;height:56vh;min-height:340px;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;background:radial-gradient(circle at 50% 55%,#07243a,#030a12 70%)}
 #video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none;background:#000;transform:scaleX(-1)}
 #stage.cam #video{display:block}
+#hc{display:none;position:absolute;inset:0;width:100%;height:100%;transform:scaleX(-1);z-index:3;pointer-events:none}
+#stage.cam #hc{display:block}
+#stage.back #video,#stage.back #hc{transform:none}
 #orb{position:relative;width:230px;height:230px;display:flex;align-items:center;justify-content:center;transition:.6s;z-index:2}
 #stage.cam #orb,#stage.view #orb{position:absolute;top:6px;left:6px;transform:scale(.3);transform-origin:top left;z-index:6}
 #vw{position:absolute;inset:0;z-index:4;display:none;flex-direction:column;background:rgba(3,10,18,.97);padding-top:50px}
@@ -58,12 +62,18 @@ body.scanning #scanline{opacity:1;animation:scan 1.6s ease-in-out infinite alter
 #lerr{color:var(--red);font-size:13px;min-height:16px}
 #domain{position:fixed;inset:0;z-index:99;display:none;align-items:center;justify-content:center;flex-direction:column;background:#000;pointer-events:none}
 #domain.on{display:flex;animation:dark 6s forwards}
-#domain .k{font-size:min(22vw,150px);color:#fff;font-family:"Noto Serif KR","Noto Serif CJK SC",serif;text-shadow:0 0 30px #8fe3ff,0 0 80px #3aa8ff,0 0 140px #fff;opacity:0;animation:kanji 6s forwards;letter-spacing:.1em}
+#domain .k{font-size:min(17vw,150px);color:#fff;font-weight:900;font-family:"Noto Serif JP","Noto Serif KR","Noto Serif CJK JP","Hiragino Mincho ProN","Yu Mincho","Songti SC",serif;text-shadow:0 0 30px #8fe3ff,0 0 80px #3aa8ff,0 0 140px #fff;opacity:0;animation:kanji 6s forwards;letter-spacing:.1em}
 #domain .s{color:#bfeaff;letter-spacing:.5em;opacity:0;animation:kanji 6s forwards;margin-top:10px}
 #domain:after{content:"";position:absolute;inset:0;background:radial-gradient(circle,#fff 0,#7fd8ff 25%,transparent 65%);opacity:0;animation:glow 6s forwards}
 @keyframes dark{0%{background:rgba(0,0,0,0)}15%,85%{background:#000}100%{background:rgba(0,0,0,0)}}
 @keyframes glow{0%,20%{opacity:0;transform:scale(.2)}45%{opacity:.9;transform:scale(1)}80%{opacity:.25}100%{opacity:0}}
 @keyframes kanji{0%,40%{opacity:0;transform:scale(1.3)}55%,80%{opacity:1;transform:scale(1)}100%{opacity:0}}
+#seal{position:fixed;top:14%;left:0;right:0;text-align:center;z-index:40;pointer-events:none;font-size:min(30vw,170px);font-weight:900;color:#fff;text-shadow:0 0 20px #19d3e6,0 0 50px #19d3e6;opacity:0;transition:opacity .15s}
+#seal.on{opacity:1}
+#seal small{display:block;font-size:15px;font-weight:400;letter-spacing:.2em;text-shadow:none;color:var(--c)}
+#dw{position:fixed;inset:0;z-index:98;display:none;background:#000}
+#domain[data-k=shrine] .k{text-shadow:0 0 30px #f33,0 0 80px #a00,0 0 140px #f00}
+#domain[data-k=shrine]:after{background:radial-gradient(circle,#ff7070 0,#a00 30%,transparent 65%)}
 #vp{position:fixed;inset:0;z-index:60;background:rgba(3,10,18,.92);display:none;align-items:center;justify-content:center}
 #vp label,#vp small{color:var(--dim);font-size:13px}
 #vp button,#vp select,#vp input[type=password]{background:#06344a;border:1px solid #14707c;color:#d8f6fa;border-radius:10px;padding:11px;font-size:15px}
@@ -89,16 +99,17 @@ body.scanning #scanline{opacity:1;animation:scan 1.6s ease-in-out infinite alter
 <label>속도</label><input id="vrate" type="range" min="0.6" max="1.6" step="0.05">
 <label>높낮이</label><input id="vpitch" type="range" min="0.5" max="1.6" step="0.05">
 <button id="vtest">테스트</button><button id="vreset">기본값으로 되돌리기</button><div id="vstat"></div><button id="vclose">닫기</button></div></div>
+<div id="seal"></div><canvas id="dw"></canvas>
 <div id="domain"><div class="k">無量空處</div><div class="s mono">UNLIMITED VOID</div></div>
 
 <div id="app">
   <header class="box">
     <div><b class="mono">MIYOE</b> <small class="mono">My Infinite Yearning, One Eternal</small>
       <div class="ko">나의 무한한 그리움, 영원한 하나뿐인 사람</div></div>
-    <div class="badges"><span id="state" class="badge mono">STANDBY</span><span id="vbadge" class="badge mono">VOICE: BASIC</span><span id="mic" class="badge off mono">MIC: OFF</span></div>
+    <div class="badges"><span id="state" class="badge mono">STANDBY</span><span id="vbadge" class="badge mono">VOICE: BASIC</span><span id="camsw" class="badge mono">CAM: 전환</span><span id="mic" class="badge off mono">MIC: OFF</span></div>
   </header>
   <div id="stage" class="box">
-    <video id="video" playsinline muted></video><div id="scanline"></div>
+    <video id="video" playsinline muted></video><canvas id="hc"></canvas><div id="scanline"></div>
     <div id="vw"><div id="vh"><span id="vt" class="mono"></span><span><a id="vx" target="_blank" rel="noopener">↗ 새 탭</a><button id="vc">✕</button></span></div><div id="vb"></div></div>
     <div id="orb"><i class="mono">MIYOE</i></div>
     <button id="start">시작</button>
@@ -210,10 +221,10 @@ async function camStart(){
  if(!navigator.mediaDevices?.getUserMedia)return say("이 주소에서는 카메라를 쓸 수 없습니다. https 주소로 접속해 주세요.");
  const v=$("video");
  try{
-  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user"},audio:false});}
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing}},audio:false});}
   catch(e){if(e.name==="NotAllowedError"||e.name==="SecurityError")throw e;stream=await navigator.mediaDevices.getUserMedia({video:true,audio:false});}
   viewClose();v.muted=true;v.setAttribute("playsinline","");
-  $("stage").classList.add("cam");v.srcObject=stream;
+  $("stage").classList.add("cam");$("stage").classList.toggle("back",facing==="environment");v.srcObject=stream;
   try{await v.play()}catch{}
   camOn=true;say("카메라를 활성화했습니다.");hand?loop():initHand();
  }catch(e){
@@ -254,17 +265,110 @@ function isGojo(l){
  const crossed=d(l[8],l[12])<unit*.28||((l[8].x-l[12].x)*(l[5].x-l[9].x)<0);
  return up(8,6)&&up(12,10)&&fold(16,14)&&fold(20,18)&&crossed;
 }
+function drawHands(L,hit){const c=$("hc"),v=$("video"),W=c.clientWidth,H=c.clientHeight;
+ if(c.width!==W||c.height!==H){c.width=W;c.height=H;}
+ const x=c.getContext("2d");x.clearRect(0,0,W,H);if(!v.videoWidth)return;
+ const k=Math.max(W/v.videoWidth,H/v.videoHeight),ox=(W-v.videoWidth*k)/2,oy=(H-v.videoHeight*k)/2;
+ const P=q=>[q.x*v.videoWidth*k+ox,q.y*v.videoHeight*k+oy];
+ L.forEach(l=>{x.strokeStyle="rgba(25,211,230,.6)";x.lineWidth=2;
+  [[0,1,2,3,4],[0,5,6,7,8],[0,9,10,11,12],[0,13,14,15,16],[0,17,18,19,20]].forEach(f=>{x.beginPath();f.forEach((i,n)=>{const[a,b]=P(l[i]);n?x.lineTo(a,b):x.moveTo(a,b)});x.stroke();});
+  l.forEach((q,i)=>{const[a,b]=P(q),t=[4,8,12,16,20].includes(i);x.beginPath();x.arc(a,b,t?9:4,0,7);x.fillStyle=t?(hit?"#e0607a":"#19d3e6"):"#fff";x.fill();});});}
 function loop(){
  if(!camOn||!hand)return;
  const v=$("video");
  if(v.readyState>=2){try{const r=hand.detectForVideo(v,performance.now());
-  const hit=r.landmarks.some(isGojo);gHold=hit?gHold+1:0;
-  if(gHold>=8&&Date.now()>gCool){gCool=Date.now()+12000;gHold=0;domain();}}catch{}}
+  const hit=r.landmarks.some(isGojo);drawHands(r.landmarks,hit);sealStep(r.landmarks);gHold=hit?gHold+1:0;
+  sHold=isShrine(r.landmarks)?sHold+1:0;if(!dBusy&&!sCur&&Date.now()>gCool&&(gHold>=8||sHold>=8)){const k=sHold>=8?"shrine":"void";gCool=Date.now()+8000;gHold=sHold=0;domain(k);}}catch{}}
  requestAnimationFrame(loop);
 }
-function domain(){const el=$("domain");el.classList.remove("on");void el.offsetWidth;el.classList.add("on");
- speak_(lang==="ko"?"영역전개. 무량공처.":"Domain Expansion. Unlimited Void.");setTimeout(()=>el.classList.remove("on"),6100);}
-
+const META={void:["無量空處","UNLIMITED VOID","영역전개. 무량공처.","Domain Expansion. Unlimited Void."],shrine:["伏魔御廚子","MALEVOLENT SHRINE","영역전개. 복마어주자.","Domain Expansion. Malevolent Shrine."],chidori:["千鳥","CHIDORI","치도리!","Chidori!"],suiton:["水遁・大瀑布の術","WATER STYLE: GREAT WATERFALL","수둔, 대폭포의 술!","Water Style: Great Waterfall Technique!"]};
+/* ---------- 인(손동작) 인식 ---------- */
+const SEALS=["자","축","인","묘","진","사","오","미","신","유","술","해"];
+const JUTSU=[{k:"chidori",s:["축","묘","신"]},{k:"suiton",s:["인","축","신","묘","미","해","축","오","술","인","신","인","사","인","축","신","묘"]}];
+let sealDB=ld("miyoe_seals",{}),sBuf=[],sLast=0,sCur="",sCnt=0,train=null;
+function feat(L){const H=L.map(l=>{const w=l[0],s=d(l[0],l[9])||1;return{w,s,v:l.flatMap(q=>[(q.x-w.x)/s,(q.y-w.y)/s])}}).sort((a,b)=>a.w.x-b.w.x);
+ const v=H.flatMap(h=>h.v);if(H.length>1)v.push((H[1].w.x-H[0].w.x)/H[0].s,(H[1].w.y-H[0].w.y)/H[0].s);return{n:H.length,v};}
+const dist=(a,b)=>a.reduce((t,x,i)=>t+Math.abs(x-b[i]),0)/a.length;
+function classify(L){if(!L.length)return"";const f=feat(L);let best=["",9],sec=9;
+ for(const k in sealDB)for(const m of sealDB[k]){if(m.n!==f.n)continue;const e=dist(f.v,m.v);
+  if(e<best[1]){if(best[0]!==k)sec=best[1];best=[k,e];}else if(k!==best[0]&&e<sec)sec=e;}
+ return best[1]<0.22&&sec>best[1]*1.2?best[0]:"";}
+function showSeal(c){const e=$("seal");e.innerHTML=c+"<small>"+sBuf.join(" → ")+"</small>";e.classList.add("on");clearTimeout(showSeal.t);showSeal.t=setTimeout(()=>e.classList.remove("on"),900);}
+function sealStep(L){
+ if(train)return train.step(L);
+ if(dBusy||!Object.keys(sealDB).length)return;
+ const c=classify(L),now=Date.now();
+ if(!c){sCnt=0;sCur="";return;}
+ if(c===sCur)sCnt++;else{sCur=c;sCnt=1;}
+ if(sCnt===6){if(now-sLast>6000)sBuf=[];sLast=now;sBuf=[...sBuf,c].slice(-20);showSeal(c);
+  const j=JUTSU.find(j=>j.s.length<=sBuf.length&&j.s.every((x,i)=>x===sBuf[sBuf.length-j.s.length+i]));
+  if(j){sBuf=[];domain(j.k);}}
+}
+function sealTrain(){
+ if(!camOn)return say("먼저 카메라를 켜 주세요.");
+ if(!hand)return say("손 인식을 불러오는 중입니다. 잠시 후 다시 말해 주세요.");
+ let i=0,buf=[],t0=0;const db={};
+ const next=()=>{if(i>=SEALS.length){sealDB=db;try{localStorage.setItem("miyoe_seals",JSON.stringify(db))}catch{}train=null;return say("인 등록을 마쳤습니다. 이제 인을 맺어 보세요.");}
+  buf=[];t0=Date.now();say(`${SEALS[i]} 인을 맺고 유지해 주세요. ${i+1}번째, 총 12개입니다.`);};
+ train={step(L){if(Date.now()-t0<4500||!L.length)return;buf.push(feat(L));if(buf.length>=8){db[SEALS[i]]=buf;i++;next();}}};next();}
+let dBusy=false,sHold=0,facing="user";
+function isShrine(L){if(L.length<2)return false;
+ const ok=l=>{const w=l[0];return d(l[8],w)>d(l[6],w)*1.08&&d(l[12],w)>d(l[10],w)*1.08&&d(l[16],w)<d(l[14],w)*1.02&&d(l[20],w)<d(l[18],w)*1.02};
+ return ok(L[0])&&ok(L[1])&&d(L[0][8],L[1][8])<.12&&d(L[0][12],L[1][12])<.12;}
+async function domain(kind="void"){
+ if(dBusy)return;dBusy=true;const el=$("domain"),V=kind==="void";
+ try{await Promise.race([document.fonts.load('900 100px "Noto Serif JP"',"無量空處伏魔御廚子千鳥水遁・大瀑布の術"),sleep(2500)]);}catch{}
+ const M=META[kind],kk=el.querySelector(".k");el.dataset.k=kind;kk.textContent=M[0];kk.style.fontSize=`min(${Math.floor(95/M[0].length)}vw,150px)`;el.querySelector(".s").textContent=M[1];
+ el.classList.remove("on");void el.offsetWidth;el.classList.add("on");
+ speak_(lang==="ko"?M[2]:M[3]);
+ setTimeout(()=>el.classList.remove("on"),6200);
+ await sleep(5000);await world(kind);dBusy=false;
+}
+function world(kind){const V=kind==="void";return new Promise(res=>{
+ const c=$("dw"),x=c.getContext("2d");c.width=innerWidth;c.height=innerHeight;c.style.display="block";c.style.opacity=0;
+ requestAnimationFrame(()=>{c.style.transition="opacity 1s";c.style.opacity=1});
+ const W=c.width,H=c.height,cx=W/2,cy=H/2,T0=performance.now(),u=Math.min(W,H)/90;
+ const S=Array.from({length:V?420:90},()=>({x:(Math.random()-.5)*2*W,y:(Math.random()-.5)*2*H,z:Math.random()*W,h:Math.random()}));
+ let sl=[],ls=0;
+ const roof=(w,y)=>{x.beginPath();x.moveTo(-w-6,y-5);x.quadraticCurveTo(-w*.5,y+2,0,y-6);x.quadraticCurveTo(w*.5,y+2,w+6,y-5);x.lineTo(w,y+2);x.lineTo(-w,y+2);x.closePath();x.fill();x.stroke();};
+ (function f(now){const t=now-T0;
+  if(t>(V||kind==="shrine"?9000:7000)){c.style.transition="opacity .8s";c.style.opacity=0;return setTimeout(()=>{c.style.display="none";res()},800);}
+  if(V){x.fillStyle="rgba(2,3,14,.28)";x.fillRect(0,0,W,H);
+   S.forEach(s=>{const z0=s.z;s.z-=14+t/400;if(s.z<=1){s.z=W;s.x=(Math.random()-.5)*2*W;s.y=(Math.random()-.5)*2*H;return}
+    const k=1-s.z/W;x.strokeStyle=`hsla(${200+s.h*100},100%,${70+s.h*30}%,${k})`;x.lineWidth=1+k*2;
+    x.beginPath();x.moveTo(cx+s.x/z0*300,cy+s.y/z0*300);x.lineTo(cx+s.x/s.z*300,cy+s.y/s.z*300);x.stroke();});
+   const r=(40+Math.min(t,3000)/3000*160+Math.sin(t/120)*8)*2.2,g=x.createRadialGradient(cx,cy,0,cx,cy,r);
+   g.addColorStop(0,"#fff");g.addColorStop(.3,"rgba(150,220,255,.8)");g.addColorStop(1,"rgba(60,60,255,0)");x.fillStyle=g;x.beginPath();x.arc(cx,cy,r,0,7);x.fill();
+  }else if(kind==="chidori"){
+   x.fillStyle="rgba(0,4,16,.35)";x.fillRect(0,0,W,H);
+   if(Math.random()<.2){x.fillStyle="rgba(200,230,255,.35)";x.fillRect(0,0,W,H);}
+   x.shadowColor="#6cf";x.shadowBlur=18;x.lineCap="round";
+   for(let b=0;b<7;b++){let px=cx,py=cy,a=Math.random()*6.28;x.beginPath();x.moveTo(px,py);
+    for(let n=0;n<14;n++){a+=(Math.random()-.5)*1.2;px+=Math.cos(a)*W*.06;py+=Math.sin(a)*W*.06;x.lineTo(px,py);}
+    x.strokeStyle=`rgba(${180+Math.random()*75|0},235,255,${.5+Math.random()*.5})`;x.lineWidth=1+Math.random()*3;x.stroke();}
+   x.shadowBlur=0;const R0=W*.28+Math.random()*20,g=x.createRadialGradient(cx,cy,0,cx,cy,R0);
+   g.addColorStop(0,"#fff");g.addColorStop(.35,"rgba(120,200,255,.7)");g.addColorStop(1,"rgba(40,100,255,0)");x.fillStyle=g;x.beginPath();x.arc(cx,cy,R0,0,7);x.fill();
+  }else if(kind==="suiton"){
+   const p=Math.min(t/3500,1),lv=H*(1.05-p*1.1+(t>5500?(t-5500)/1500*1.1:0));
+   x.fillStyle="#021a30";x.fillRect(0,0,W,H);
+   for(let L=0;L<4;L++){x.beginPath();x.moveTo(0,H);for(let i=0;i<=W;i+=12)x.lineTo(i,lv+L*28+Math.sin(i/70+t/(300+L*90)+L)*(26+L*6));x.lineTo(W,H);x.closePath();x.fillStyle=`rgba(${20+L*25},${110+L*35},${200+L*15},${.55+L*.12})`;x.fill();}
+   S.forEach(s=>{s.y-=2+s.h*5;x.fillStyle="rgba(230,250,255,.8)";x.beginPath();x.arc(cx+s.x/2,((s.y%H)+H)%H,1+s.h*3,0,7);x.fill();});
+  }else{
+   x.fillStyle="rgba(20,0,2,.35)";x.fillRect(0,0,W,H);
+   const g=x.createRadialGradient(cx,H*.45,0,cx,H*.45,H*.7);g.addColorStop(0,"rgba(190,20,30,.55)");g.addColorStop(1,"rgba(0,0,0,0)");x.fillStyle=g;x.fillRect(0,0,W,H);
+   S.forEach(s=>{s.y-=1+s.h*3;x.fillStyle=`rgba(255,${80+s.h*100|0},60,.7)`;x.fillRect(cx+s.x/2,((s.y%H)+H)%H,2+s.h*2,2+s.h*2)});
+   x.fillStyle="rgba(120,0,10,.55)";x.fillRect(0,H*.78,W,H*.22);
+   x.save();x.translate(cx,H*.7);x.scale(u,u);x.fillStyle="#060001";x.strokeStyle="rgba(255,60,60,.75)";x.lineWidth=.4;
+   x.beginPath();x.rect(-24,0,48,4);x.rect(-16,-20,3,20);x.rect(13,-20,3,20);x.fill();x.stroke();
+   roof(28,-22);roof(22,-32);roof(15,-42);
+   x.fillStyle="#e8e0d0";x.beginPath();x.arc(0,-52,4,0,7);x.fill();x.fillRect(-2,-49,4,3);x.fillStyle="#000";x.fillRect(-2.4,-53,1.6,1.6);x.fillRect(.8,-53,1.6,1.6);
+   x.restore();
+   if(now-ls>90){ls=now;sl.push({x:Math.random()*W,y:Math.random()*H,a:Math.random()*Math.PI,l:W*(.4+Math.random()*.6),t:now})}
+   sl=sl.filter(q=>now-q.t<220);x.shadowColor="#f00";x.shadowBlur=14;x.lineWidth=2;
+   sl.forEach(q=>{x.strokeStyle=`rgba(255,255,255,${1-(now-q.t)/220})`;x.beginPath();x.moveTo(q.x,q.y);x.lineTo(q.x+Math.cos(q.a)*q.l,q.y+Math.sin(q.a)*q.l);x.stroke();});x.shadowBlur=0;
+  }
+  requestAnimationFrame(f);})(T0);
+ });}
 /* ---------- 음성 인식 ---------- */
 function micStart(){
  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -277,6 +381,7 @@ function micStart(){
  try{rec.start();state("LISTENING");}catch{}
 }
 function micStop(){micOn=false;$("mic").textContent="MIC: OFF";$("mic").classList.add("off");if(rec)try{rec.stop()}catch{}state("STANDBY");}
+$("camsw").onclick=()=>handle("카메라 전환");
 $("mic").onclick=()=>micOn?micStop():micStart();
 setInterval(()=>{if(micOn&&rec&&!speechSynthesis.speaking&&au.paused)try{rec.start()}catch{}},2500);
 speechSynthesis.onvoiceschanged=()=>{};
@@ -296,7 +401,7 @@ async function handle(raw,voice){
  try{
   if(/기본\s*(목소리|음성)/.test(t)){vs.my=false;vsave();return say("기본 목소리로 전환합니다.");}
   if(/(목소리|음성).*(설정|바꿔|변경)/.test(t)){vopen();return say("목소리 설정 창을 열었습니다.");}
-  if(/^(취소|그만|멈춰)$/.test(t)){clearTimeout(navT);return say("취소했습니다.");}
+  if(/^(취소|그만|멈춰)$/.test(t)){clearTimeout(navT);train=null;return say("취소했습니다.");}
   if(!/카메라/.test(t)&&((t.length<=14&&/(닫아|닫기|닫어|꺼 ?줘|꺼$|끄|없애|치워|숨겨)/.test(t)&&!/마이크|음성|소리/.test(t))||/^(돌아가|홈)( ?줘)?$/.test(t))){
    if($("vw").style.display==="flex"){viewClose();return say("닫았습니다.");}
    if(camOn){camStop();return;}
@@ -305,7 +410,14 @@ async function handle(raw,voice){
   if(lm){const k={영어:"en",english:"en",중국어:"zh",chinese:"zh",일본어:"ja",스페인어:"es",프랑스어:"fr",한국어:"ko"}[lm[1].toLowerCase()];
    lang=k;localStorage.setItem("miyoe_lang",k);if(rec&&micOn){rec.lang=LANGS[k].rec;try{rec.stop()}catch{}}
    const hi={ko:"한국어 모드로 전환합니다.",en:"English mode activated. How may I assist you?",zh:"已切换到中文模式。请问有什么需要？",ja:"日本語モードに切り替えました。",es:"Modo español activado.",fr:"Mode français activé."}[k];say(hi);return;}
-  if(/무량공처|영역\s*전개/.test(t)){domain();return;}
+  if(/인\s*(등록|학습|훈련)/.test(t))return sealTrain();
+  if(/인\s*(알려|종류|목록)/.test(t))return say("인은 자, 축, 인, 묘, 진, 사, 오, 미, 신, 유, 술, 해 열두 개입니다. 치도리는 축 묘 신, 수둔 대폭포의 술은 인 축 신 묘 미 해 축 오 술 인 신 인 사 인 축 신 묘입니다.");
+  if(/복마\s*어주자|伏魔/.test(t)){domain("shrine");return;}
+  if(/무량공처|영역\s*전개/.test(t)){domain("void");return;}
+  if(/카메라.*(전환|바꿔|바꾸|돌려)|(전면|후면|셀카|뒤쪽)/.test(t)&&/카메라|셀카/.test(t)){
+   const w=/후면|뒤/.test(t)?"environment":/전면|셀카|앞/.test(t)?"user":facing==="user"?"environment":"user";
+   if(camOn&&w===facing)return say("이미 그 카메라입니다.");
+   facing=w;if(camOn){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;camOn=false;}return camStart();}
   if(/카메라.*(꺼|끄|종료|닫|없애)/.test(t))return camStop();
   if(/카메라.*(켜|열|시작|띄|보여|틀|on)|camera on/i.test(t))return camStart();
   if(/(스캔|분석|읽어|뭐야|뭔지|무슨 글|글씨|번역|scan)/i.test(t)&&/(스캔|분석|읽어|이거|저거|글씨|scan)/i.test(t)&&!/검색|찾아/.test(t))return scan(t);
