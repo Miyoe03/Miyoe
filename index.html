@@ -23,7 +23,16 @@ header .ko{color:#38c6d8;font-size:14px;margin-top:4px}
 #video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.0;transition:.5s;transform:scaleX(-1)}
 #stage.cam #video{opacity:.75}
 #orb{position:relative;width:230px;height:230px;display:flex;align-items:center;justify-content:center;transition:.6s;z-index:2}
-#stage.cam #orb{transform:scale(.38) translateY(-260px)}
+#stage.cam #orb,#stage.view #orb{position:absolute;top:6px;left:6px;transform:scale(.3);transform-origin:top left;z-index:6}
+#vw{position:absolute;inset:0;z-index:4;display:none;flex-direction:column;background:rgba(3,10,18,.97);padding-top:50px}
+#vw.mini{inset:auto 0 0 0;max-height:58%;background:rgba(3,10,18,.88);border-top:1px solid #14707c}
+#vh{position:absolute;top:0;left:0;right:0;height:50px;display:flex;align-items:center;justify-content:space-between;padding:0 12px 0 84px;border-bottom:1px solid #14707c;color:var(--c);font-size:13px}
+#vw.mini #vh{padding-left:14px}
+#vh a{color:var(--c);margin-right:12px;font-size:13px}
+#vc{background:#06344a;border:1px solid var(--c);color:#d8f6fa;border-radius:8px;padding:5px 12px}
+#vb{flex:1;overflow:auto;position:relative}
+#vb iframe{width:100%;height:100%;min-height:300px;border:0;background:#fff}
+#vb .card{padding:18px;font-size:17px;line-height:1.65;white-space:pre-wrap}
 #orb:before{content:"";position:absolute;inset:0;border:2px dashed var(--c);border-radius:50%;animation:spin 14s linear infinite;opacity:.8}
 #orb i{width:150px;height:150px;border-radius:50%;border:2px solid var(--c);background:#06344a;display:flex;align-items:center;justify-content:center;color:#7fe6f3;font-style:normal;font-size:19px;box-shadow:0 0 20px rgba(25,211,230,.3)}
 body.active #orb i{animation:pulse 1.2s ease-in-out infinite}
@@ -79,13 +88,7 @@ body.scanning #scanline{opacity:1;animation:scan 1.6s ease-in-out infinite alter
 <label>기본 음성</label><select id="vsel"></select>
 <label>속도</label><input id="vrate" type="range" min="0.6" max="1.6" step="0.05">
 <label>높낮이</label><input id="vpitch" type="range" min="0.5" max="1.6" step="0.05">
-<button id="vtest">테스트</button><hr>
-<b>내 목소리 (ElevenLabs 유료 플랜 필요)</b>
-<input id="elk" type="password" placeholder="ElevenLabs API 키" autocomplete="off"><button id="elsave">키 저장</button>
-<small>조용한 곳에서 1분 이상, 평소 말투로 또렷하게 아무 글이나 읽어 주세요.</small>
-<button id="vrec">🎙 녹음 시작</button><button id="vmake">내 목소리 만들기</button>
-<label><input type="checkbox" id="vmy"> 내 목소리로 말하기</label>
-<div id="vstat"></div><button id="vclose">닫기</button></div></div>
+<button id="vtest">테스트</button><button id="vreset">기본값으로 되돌리기</button><div id="vstat"></div><button id="vclose">닫기</button></div></div>
 <div id="domain"><div class="k">無量空處</div><div class="s mono">UNLIMITED VOID</div></div>
 
 <div id="app">
@@ -96,6 +99,7 @@ body.scanning #scanline{opacity:1;animation:scan 1.6s ease-in-out infinite alter
   </header>
   <div id="stage" class="box">
     <video id="video" playsinline muted></video><div id="scanline"></div>
+    <div id="vw"><div id="vh"><span id="vt" class="mono"></span><span><a id="vx" target="_blank" rel="noopener">↗ 새 탭</a><button id="vc">✕</button></span></div><div id="vb"></div></div>
     <div id="orb"><i class="mono">MIYOE</i></div>
     <button id="start">시작</button>
   </div>
@@ -110,13 +114,13 @@ body.scanning #scanline{opacity:1;animation:scan 1.6s ease-in-out infinite alter
 
 <script type="module">
 const $=id=>document.getElementById(id);
-const MODEL="gemini-4-hydrogen",FALLBACK="gemini-3.5-flash-lite";
+const MODEL="gemini-3.5-flash-lite",FALLBACK="gemini-3.8-flash";
 function ld(k,d){try{return JSON.parse(localStorage.getItem(k))||d}catch{return d}}
 function sv(){try{localStorage.setItem("miyoe_hist",JSON.stringify(history.slice(-40)));localStorage.setItem("miyoe_logs",JSON.stringify(logs.slice(-200)))}catch{}}
 let API="",lang=localStorage.getItem("miyoe_lang")||"ko",micOn=false,rec=null,camOn=false,stream=null,hand=null,history=ld("miyoe_hist",[]),busy=false,gHold=0,gCool=0,logs=ld("miyoe_logs",[]);
 let vs=ld("miyoe_vs",{}),EL="",PW="";const au=new Audio();au.playsInline=true;
 const LANGS={ko:{rec:"ko-KR",n:"한국어"},en:{rec:"en-US",n:"English"},zh:{rec:"zh-CN",n:"中文(普通话)"},ja:{rec:"ja-JP",n:"日本語"},es:{rec:"es-ES",n:"Español"},fr:{rec:"fr-FR",n:"Français"}};
-const SITES={클로드:"https://claude.ai",claude:"https://claude.ai",구글:"https://www.google.com",유튜브:"https://www.youtube.com",깃허브:"https://github.com",깃헙:"https://github.com",네이버:"https://www.naver.com",제미나이:"https://gemini.google.com",스포티파이:"https://open.spotify.com",지메일:"https://mail.google.com",챗지피티:"https://chatgpt.com"};
+const SITES={클로드:"https://claude.ai",claude:"https://claude.ai",구글:"https://www.google.com",유튜브:"https://www.youtube.com",깃허브:"https://github.com",깃헙:"https://github.com",네이버:"https://www.naver.com",제미나이:"https://gemini.google.com",스포티파이:"https://open.spotify.com",위키:"https://ko.m.wikipedia.org",위키피디아:"https://ko.m.wikipedia.org",지도:"https://www.openstreetmap.org/export/embed.html?bbox=126.76,37.43,127.18,37.70&layer=mapnik",지메일:"https://mail.google.com",챗지피티:"https://chatgpt.com"};
 
 /* ---------- 잠금 / 암호화 ---------- */
 const enc=new TextEncoder(),dec=new TextDecoder();
@@ -143,7 +147,6 @@ async function unlock(){
   if(!stored){const k=$("key").value.trim();if(!k){$("lerr").textContent="API 키를 입력하세요.";return;}
    localStorage.setItem("miyoe_vault",await seal(pw,k));API=k;PW=pw;}
   else{let ok=false;for(const c of cands(pw)){try{API=await open(c,stored);PW=c;ok=true;break}catch{}}if(!ok)throw 0;}
-  try{const e=localStorage.getItem("miyoe_el");if(e)EL=await open(PW,e);}catch{}
   $("lock").style.display="none";say("인증 완료. 미여애 대기 중입니다."+(logs.length?" 이전 대화 기록을 불러왔습니다.":"")+" 시작 버튼을 눌러 주세요.",false);const lu=[...logs].reverse().find(x=>x.startsWith("USER: "));if(lu)$("last").textContent="최근 입력/음성: "+lu.slice(6);
  }catch{$("lerr").textContent="비밀번호가 올바르지 않습니다.";}
 }
@@ -156,13 +159,8 @@ $("lbtn").onclick=unlock;$("pw").onkeydown=e=>{if(e.key==="Enter")unlock();};
 /* ---------- UI 헬퍼 ---------- */
 function state(t){$("state").textContent=t;document.body.classList.toggle("active",t!=="STANDBY");}
 function show(t,links){$("msg").textContent=t;$("links").innerHTML="";(links||[]).forEach(l=>{const a=document.createElement("a");a.href=l.u;a.target="_blank";a.rel="noopener";a.textContent=l.t;$("links").append(a);});}
-function say(t,speak=true,links){show(t,links);logs.push("MIYOE: "+t);sv();if(speak)speak_(t);}
-async function speak_(t){
- const clean=t.replace(/[*#_`]/g,"").replace(/miyoe/gi,lang==="ko"?"미여애":"Mee-yeo-eh");
- if(vs.my&&vs.vid&&EL){try{speechSynthesis.cancel();state("SPEAKING");if(rec)try{rec.stop()}catch{}
-  const r=await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${vs.vid}?output_format=mp3_44100_128`,{method:"POST",headers:{"xi-api-key":EL,"Content-Type":"application/json"},body:JSON.stringify({text:clean,model_id:"eleven_multilingual_v2"})});
-  if(!r.ok)throw 0;au.src=URL.createObjectURL(await r.blob());au.onended=()=>state(micOn?"LISTENING":"STANDBY");await au.play();return;}catch{state(micOn?"LISTENING":"STANDBY");}}
- sb_(t);}
+function say(t,speak=true,links,vt){show(t,links);if(vt)viewShow(vt,cardNode(t,links),null,camOn);logs.push("MIYOE: "+t);sv();if(speak)speak_(t);}
+function speak_(t){sb_(t);}
 function sb_(t){if(!("speechSynthesis" in window))return;speechSynthesis.cancel();
  const u=new SpeechSynthesisUtterance(t.replace(/[*#_`]/g,"").replace(/miyoe/gi,lang==="ko"?"미여애":"Mee-yeo-eh"));u.lang=LANGS[lang].rec;u.rate=vs.rate||1.02;u.pitch=vs.pitch||1;
  const v=speechSynthesis.getVoices().find(v=>vs.voice&&v.name===vs.voice)||speechSynthesis.getVoices().find(v=>v.lang.replace("_","-").startsWith(LANGS[lang].rec.slice(0,2)));if(v)u.voice=v;
@@ -175,9 +173,9 @@ async function gemini(parts,{search=false,sys=""}={}){
   contents:[...history.slice(-10),{role:"user",parts}]};
  if(search)body.tools=[{google_search:{}}];
  let r,j;
- for(const [m,tc] of [[MODEL,1],[MODEL,0],[FALLBACK,0]]){
+ for(const [m,tc] of [[MODEL,0],[FALLBACK,0]]){
   const b2=tc?{...body,generationConfig:{thinkingConfig:{thinkingLevel:"low"}}}:body;
-  r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`,{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":API},body:JSON.stringify(b2)});
+  r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`,{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":API},body:JSON.stringify(b2),signal:AbortSignal.timeout(15000)});
   j=await r.json();if(r.ok||[401,403,429].includes(r.status))break;}
  if(!r.ok)throw new Error(j.error?.message||r.status);
  const c=j.candidates?.[0];const text=(c?.content?.parts||[]).map(p=>p.text||"").join("").trim();
@@ -203,7 +201,7 @@ async function scan(ask){
   const t0=Date.now();
   const r=await gemini([{inlineData:{mimeType:"image/jpeg",data:img.split(",")[1]}},{text:`사용자 요청: "${ask}". 이미지 속 대상이 무엇인지 분석해라. 글씨가 있으면 내용을 읽어서 알려줘라. 첫 문장은 "분석 완료. 내용은 이렇습니다."로 시작(현재 언어로 번역해서).`}]);
   await sleep(Math.max(0,2200-(Date.now()-t0)));
-  document.body.classList.remove("scanning");say(r.text);
+  document.body.classList.remove("scanning");say(r.text,true,null,"SCAN RESULT");
  }catch(e){document.body.classList.remove("scanning");say("분석 실패: "+e.message);}
 }
 function capture(){if(!camOn)return say("카메라가 꺼져 있습니다. 먼저 카메라를 켜 주세요.");
@@ -242,10 +240,10 @@ function micStart(){
  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
  if(!SR)return say("이 브라우저는 음성 인식을 지원하지 않습니다. Safari 또는 Chrome을 사용해 주세요.",false);
  micOn=true;$("mic").textContent="MIC: ON";$("mic").classList.remove("off");
- rec=new SR();rec.lang=LANGS[lang].rec;rec.continuous=true;rec.interimResults=false;
- rec.onresult=e=>{const t=e.results[e.results.length-1][0].transcript.trim();if(t)handle(t,true);};
+ rec=new SR();rec.lang=LANGS[lang].rec;rec.continuous=false;rec.interimResults=true;
+ rec.onresult=e=>{const R=e.results[e.results.length-1];const t=R[0].transcript.trim();if(!R.isFinal){$("last").textContent="듣는 중: "+t;return;}if(t)handle(t,true);};
  rec.onend=()=>{if(micOn&&!speechSynthesis.speaking&&au.paused)setTimeout(()=>{try{rec.start()}catch{}},300);};
- rec.onerror=()=>{};
+ rec.onerror=e=>{if(e.error!=="no-speech"&&e.error!=="aborted")$("last").textContent="음성 오류: "+e.error+(/not-allowed/.test(e.error)?" (마이크/받아쓰기 권한 필요)":"");};
  try{rec.start();state("LISTENING");}catch{}
 }
 function micStop(){micOn=false;$("mic").textContent="MIC: OFF";$("mic").classList.add("off");if(rec)try{rec.stop()}catch{}state("STANDBY");}
@@ -256,13 +254,15 @@ speechSynthesis.onvoiceschanged=()=>{};
 /* ---------- 명령 처리 ---------- */
 async function handle(raw,voice){
  let t=raw.replace(/^\s*(미여애야|미여애|미요에야|미요에|미여에|미여얘|미여아|미애|miyoe)[,\s]*/i,"").trim();
+ t=t.replace(/^(어+|음+|저기|그|야|자|좀)[,.\s]+/,"").trim();
  if(!t){say(lang==="ko"?"네, 말씀하세요.":"Yes?");return;}
  $("last").textContent="최근 입력/음성: "+raw;logs.push("USER: "+raw);sv();
- if(busy)return;busy=true;
+ if(busy){show("이전 요청 처리 중입니다...");return;}busy=true;
  try{
-  if(/내\s*목소리/.test(t)){if(vs.vid){vs.my=true;vsave();return say("내 목소리로 전환합니다.");}vopen();return say("먼저 목소리를 등록해야 합니다. 설정 창을 열었습니다.");}
   if(/기본\s*(목소리|음성)/.test(t)){vs.my=false;vsave();return say("기본 목소리로 전환합니다.");}
   if(/(목소리|음성).*(설정|바꿔|변경)/.test(t)){vopen();return say("목소리 설정 창을 열었습니다.");}
+  if(/^(취소|그만|멈춰)$/.test(t)){clearTimeout(navT);return say("취소했습니다.");}
+  if(/^(닫아|닫기|화면 ?닫아|창 ?닫아|돌아가|홈)( ?줘)?$/.test(t)){viewClose();return say("화면을 닫았습니다.");}
   const lm=t.match(/(영어|중국어|일본어|스페인어|프랑스어|한국어|english|chinese)\s*모드/i);
   if(lm){const k={영어:"en",english:"en",중국어:"zh",chinese:"zh",일본어:"ja",스페인어:"es",프랑스어:"fr",한국어:"ko"}[lm[1].toLowerCase()];
    lang=k;localStorage.setItem("miyoe_lang",k);if(rec&&micOn){rec.lang=LANGS[k].rec;try{rec.stop()}catch{}}
@@ -284,53 +284,44 @@ async function handle(raw,voice){
    if(navigator.getBattery){const b=await navigator.getBattery();s+=`배터리 ${Math.round(b.level*100)}퍼센트${b.charging?", 충전 중":""}.`;}return say(s);}
   const tm=t.match(/(\d+)\s*(분|초)\s*(타이머|뒤|후)/);
   if(tm){const ms=+tm[1]*(tm[2]==="분"?60000:1000);setTimeout(()=>say("타이머가 종료되었습니다."),ms);return say(`${tm[1]}${tm[2]} 타이머를 설정했습니다.`);}
-  const sm=t.match(/(.+?)\s*(들어가|열어|켜 ?줘|가 ?줘|이동|접속)/);
-  if(sm){const key=Object.keys(SITES).find(k=>sm[1].toLowerCase().includes(k));
-   if(key){const w=window.open(SITES[key],"_blank");return say(`${key} 사이트로 이동합니다.`,true,[{u:SITES[key],t:key+" 열기"}]);}}
+  const bare=t.replace(/\s/g,"");
+  const sk=Object.keys(SITES).find(k=>t.toLowerCase().includes(k));
+  if(sk&&!/검색|찾아|뭐|누구|알려|어때|왜/.test(t)&&(/(들어가|열어|열|켜|가|띄워|보여|틀어|실행|접속|이동|어)\s*[줘요봐라]?$/.test(t)||bare.length<=sk.length+2)){const u=SITES[sk];return openUrl(sk,u,EMBED[sk]);}
+  const dm=t.match(/([a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|kr|ai|dev|app)(?:\/\S*)?)/i);
+  if(dm&&/(들어가|열어|켜|가|띄워|보여|접속|이동)/.test(t))return openUrl(dm[1],"https://"+dm[1],true);
   // 일반 대화 / 검색
   state("ANALYZING");show("처리 중...");
   const mem=JSON.parse(localStorage.getItem("miyoe_mem")||"[]");
-  const needSearch=/검색|찾아|알려|뉴스|날씨|최신|얼마|누구|무엇|뭐야|search|find|weather|news/i.test(t);
+  const needSearch=/검색|찾아|뉴스|날씨|최신|search|weather|news/i.test(t);
   const r=await gemini([{text:t}],{search:needSearch,sys:mem.length?"주인이 기억하라고 한 정보: "+mem.join("; "):""});
-  say(r.text,true,r.links);
+  say(r.text,true,r.links,needSearch?"SEARCH":null);
  }catch(e){state(micOn?"LISTENING":"STANDBY");say("오류: "+e.message,false);}
  finally{busy=false;}
 }
 
+let navT=0;const EMBED={위키:true,위키피디아:true,지도:true};
+function viewShow(title,node,url,mini){const w=$("vw");$("vt").textContent=title;const b=$("vb");b.innerHTML="";b.append(node);
+ $("vx").style.display=url?"inline":"none";if(url)$("vx").href=url;w.classList.toggle("mini",!!mini);w.style.display="flex";$("stage").classList.add("view");}
+function viewClose(){clearTimeout(navT);$("vw").style.display="none";$("vb").innerHTML="";$("stage").classList.remove("view");}
+function cardNode(text,links){const d=document.createElement("div");d.className="card";d.textContent=text;(links||[]).forEach(l=>{const a=document.createElement("a");a.href=l.u;a.target="_blank";a.rel="noopener";a.textContent="↗ "+l.t;a.style.cssText="display:block;color:var(--c);margin-top:8px";d.append(a);});return d;}
+function openUrl(title,u,emb){
+ if(emb){const f=document.createElement("iframe");f.src=u;f.allow="fullscreen";viewShow(title,f,u);return say(title+" 화면을 띄웁니다.");}
+ const w=window.open(u,"_blank");
+ if(w)return say(title+" 사이트를 새 탭으로 엽니다.");
+ viewShow(title,cardNode(title+"은(는) 화면 안에 띄울 수 없는 사이트라서 잠시 후 직접 이동합니다. 취소하려면 '취소'라고 말하세요.",[{u,t:title+" 바로 가기"}]));
+ say(title+" 사이트로 이동합니다. 취소하려면 취소라고 말하세요.");navT=setTimeout(()=>{location.href=u;},3500);}
+$("vc").onclick=viewClose;
 const vp=$("vp");
 function vsave(){localStorage.setItem("miyoe_vs",JSON.stringify(vs));$("vbadge").textContent="VOICE: "+(vs.my&&vs.vid?"MY VOICE":"BASIC");}
 function vfill(){const sel=$("vsel");sel.innerHTML="";const pre=LANGS[lang].rec.slice(0,2);speechSynthesis.getVoices().filter(v=>v.lang.toLowerCase().startsWith(pre)).forEach(v=>{const o=document.createElement("option");o.value=o.textContent=v.name;if(v.name===vs.voice)o.selected=true;sel.append(o);});}
-function vopen(){vfill();$("vrate").value=vs.rate||1;$("vpitch").value=vs.pitch||1;$("vmy").checked=!!vs.my;$("vstat").textContent=vs.vid?"내 목소리 등록됨":"등록된 내 목소리 없음";vp.style.display="flex";}
+function vopen(){vfill();$("vrate").value=vs.rate||1;$("vpitch").value=vs.pitch||1;$("vstat").textContent="";vp.style.display="flex";}
 vsave();
 $("vbadge").onclick=vopen;$("vclose").onclick=()=>{vp.style.display="none";};
 $("vsel").onchange=e=>{vs.voice=e.target.value;vsave();};
 $("vrate").oninput=e=>{vs.rate=+e.target.value;vsave();};
 $("vpitch").oninput=e=>{vs.pitch=+e.target.value;vsave();};
-$("vmy").onchange=e=>{vs.my=e.target.checked;vsave();};
 $("vtest").onclick=()=>speak_(lang==="ko"?"안녕하세요. 미여애입니다. 목소리 테스트 중입니다.":"Hello, this is a voice test.");
-$("elsave").onclick=async()=>{const v=$("elk").value.trim();if(!v)return;try{localStorage.setItem("miyoe_el",await seal(PW,v));EL=v;$("elk").value="";$("vstat").textContent="키를 암호화해서 저장했습니다.";}catch{$("vstat").textContent="저장 실패";}};
-let mr=null,chunks=[],blob=null,rt=0,rtimer=null;
-$("vrec").onclick=async()=>{
- if(mr&&mr.state==="recording"){mr.stop();return;}
- try{const wasOn=micOn;if(micOn)micStop();
-  const st=await navigator.mediaDevices.getUserMedia({audio:true});
-  const mt=MediaRecorder.isTypeSupported("audio/webm")?"audio/webm":"audio/mp4";
-  mr=new MediaRecorder(st,{mimeType:mt});chunks=[];
-  mr.ondataavailable=e=>chunks.push(e.data);
-  mr.onstop=()=>{st.getTracks().forEach(t=>t.stop());clearInterval(rtimer);blob=new Blob(chunks,{type:mt});$("vrec").textContent="🎙 다시 녹음";$("vstat").textContent="녹음 완료 ("+rt+"초). '내 목소리 만들기'를 누르세요.";if(wasOn)micStart();};
-  rt=0;mr.start();$("vrec").textContent="■ 녹음 종료";rtimer=setInterval(()=>{rt++;$("vstat").textContent="녹음 중... "+rt+"초 (60초 이상 권장)";},1000);
- }catch{$("vstat").textContent="마이크 권한을 확인해 주세요.";}
-};
-$("vmake").onclick=async()=>{
- if(!EL)return void($("vstat").textContent="ElevenLabs 키를 먼저 저장하세요.");
- if(!blob)return void($("vstat").textContent="먼저 녹음하세요.");
- $("vstat").textContent="목소리 생성 중...";
- try{const fd=new FormData();fd.append("name","MIYOE-me");fd.append("files",blob,blob.type.includes("webm")?"me.webm":"me.m4a");
-  const r=await fetch("https://api.elevenlabs.io/v1/voices/add",{method:"POST",headers:{"xi-api-key":EL},body:fd});
-  const j=await r.json();if(!r.ok)throw new Error(typeof j.detail==="string"?j.detail:(j.detail?.message||r.status));
-  vs.vid=j.voice_id;vs.my=true;$("vmy").checked=true;vsave();$("vstat").textContent="완료! 이제 내 목소리로 말합니다.";
- }catch(e){$("vstat").textContent="실패: "+e.message;}
-};
+$("vreset").onclick=()=>{vs={vid:vs.vid};vsave();vopen();$("vstat").textContent="기본 목소리로 되돌렸습니다.";};
 $("send").onclick=()=>{const v=$("cmd").value.trim();if(v){$("cmd").value="";handle(v);}};
 $("cmd").onkeydown=e=>{if(e.key==="Enter")$("send").click();};
 $("start").onclick=()=>{$("start").style.display="none";speechSynthesis.speak(new SpeechSynthesisUtterance(""));au.src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";au.play().catch(()=>{});say("미여애 시스템 가동. 무엇을 도와드릴까요?");micStart();};
