@@ -253,7 +253,7 @@ async function initHand(){
  if(hand!==null)return;hand=false;
  try{const V=await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs");
   const fs=await V.FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
-  hand=await V.HandLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"},runningMode:"VIDEO",numHands:2});
+  hand=await V.HandLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"},runningMode:"VIDEO",numHands:2,minHandDetectionConfidence:.3,minHandPresenceConfidence:.3,minTrackingConfidence:.3});
   loop();
  }catch(e){hand=null;console.warn(e);}
 }
@@ -277,20 +277,20 @@ function loop(){
  if(!camOn||!hand)return;
  const v=$("video");
  if(v.readyState>=2){try{const r=hand.detectForVideo(v,performance.now());
-  const hit=r.landmarks.some(isGojo);drawHands(r.landmarks,hit);sealStep(r.landmarks);gHold=hit?gHold+1:0;
-  sHold=isShrine(r.landmarks)?sHold+1:0;if(!dBusy&&!sCur&&Date.now()>gCool&&(gHold>=8||sHold>=8)){const k=sHold>=8?"shrine":"void";gCool=Date.now()+8000;gHold=sHold=0;domain(k);}}catch{}}
+  const hasG=Object.keys(gDB).length>0,hit=r.landmarks.length===1&&r.landmarks.some(isGojo);drawHands(r.landmarks,hit);sealStep(r.landmarks);if(hasG&&!train)gestStep(r.landmarks);gHold=hit?gHold+1:0;
+  sHold=isShrine(r.landmarks)?sHold+1:0;if(!hasG&&!dBusy&&!sCur&&Date.now()>gCool&&(gHold>=8||sHold>=8)){const k=sHold>=8?"shrine":"void";gCool=Date.now()+8000;gHold=sHold=0;domain(k);}}catch{}}
  requestAnimationFrame(loop);
 }
 const META={void:["無量空處","UNLIMITED VOID","영역전개. 무량공처.","Domain Expansion. Unlimited Void."],shrine:["伏魔御廚子","MALEVOLENT SHRINE","영역전개. 복마어주자.","Domain Expansion. Malevolent Shrine."],chidori:["千鳥","CHIDORI","치도리!","Chidori!"],suiton:["水遁・大瀑布の術","WATER STYLE: GREAT WATERFALL","수둔, 대폭포의 술!","Water Style: Great Waterfall Technique!"]};
 /* ---------- 인(손동작) 인식 ---------- */
 const SEALS=["자","축","인","묘","진","사","오","미","신","유","술","해"];
 const JUTSU=[{k:"chidori",s:["축","묘","신"]},{k:"suiton",s:["인","축","신","묘","미","해","축","오","술","인","신","인","사","인","축","신","묘"]}];
-let sealDB=ld("miyoe_seals",{}),sBuf=[],sLast=0,sCur="",sCnt=0,train=null;
+let gDB=ld("miyoe_gest",{}),gPrev="",gN=0,sealDB=ld("miyoe_seals",{}),sBuf=[],sLast=0,sCur="",sCnt=0,train=null;
 function feat(L){const H=L.map(l=>{const w=l[0],s=d(l[0],l[9])||1;return{w,s,v:l.flatMap(q=>[(q.x-w.x)/s,(q.y-w.y)/s])}}).sort((a,b)=>a.w.x-b.w.x);
  const v=H.flatMap(h=>h.v);if(H.length>1)v.push((H[1].w.x-H[0].w.x)/H[0].s,(H[1].w.y-H[0].w.y)/H[0].s);return{n:H.length,v};}
 const dist=(a,b)=>a.reduce((t,x,i)=>t+Math.abs(x-b[i]),0)/a.length;
-function classify(L){if(!L.length)return"";const f=feat(L);let best=["",9],sec=9;
- for(const k in sealDB)for(const m of sealDB[k]){if(m.n!==f.n)continue;const e=dist(f.v,m.v);
+function classify(L,DB=sealDB){if(!L.length)return"";const f=feat(L);let best=["",9],sec=9;
+ for(const k in DB)for(const m of DB[k]){if(m.n!==f.n)continue;const e=dist(f.v,m.v);
   if(e<best[1]){if(best[0]!==k)sec=best[1];best=[k,e];}else if(k!==best[0]&&e<sec)sec=e;}
  return best[1]<0.22&&sec>best[1]*1.2?best[0]:"";}
 function showSeal(c){const e=$("seal");e.innerHTML=c+"<small>"+sBuf.join(" → ")+"</small>";e.classList.add("on");clearTimeout(showSeal.t);showSeal.t=setTimeout(()=>e.classList.remove("on"),900);}
@@ -304,6 +304,12 @@ function sealStep(L){
   const j=JUTSU.find(j=>j.s.length<=sBuf.length&&j.s.every((x,i)=>x===sBuf[sBuf.length-j.s.length+i]));
   if(j){sBuf=[];domain(j.k);}}
 }
+function gestStep(L){const c=classify(L,gDB);gN=c&&c===gPrev?gN+1:(c?1:0);gPrev=c;
+ if(gN>=8&&!dBusy&&!sCur&&Date.now()>gCool){gCool=Date.now()+8000;gN=0;domain(c);}}
+function gestTrain(k){
+ if(!camOn)return say("먼저 카메라를 켜 주세요.");if(!hand)return say("손 인식을 불러오는 중입니다. 잠시 후 다시 말해 주세요.");
+ let buf=[],t0=Date.now();say((k==="void"?"무량공처":"복마어주자")+" 손동작을 맺고 유지해 주세요. 5초 뒤부터 저장합니다. 저장 중에 손을 아주 조금씩 움직여 주세요.");
+ train={step(L){if(Date.now()-t0<5000||!L.length)return;buf.push(feat(L));if(buf.length>=15){gDB[k]=buf;try{localStorage.setItem("miyoe_gest",JSON.stringify(gDB))}catch{}train=null;say("손동작을 등록했습니다.");}}};}
 function sealTrain(){
  if(!camOn)return say("먼저 카메라를 켜 주세요.");
  if(!hand)return say("손 인식을 불러오는 중입니다. 잠시 후 다시 말해 주세요.");
@@ -410,6 +416,8 @@ async function handle(raw,voice){
   if(lm){const k={영어:"en",english:"en",중국어:"zh",chinese:"zh",일본어:"ja",스페인어:"es",프랑스어:"fr",한국어:"ko"}[lm[1].toLowerCase()];
    lang=k;localStorage.setItem("miyoe_lang",k);if(rec&&micOn){rec.lang=LANGS[k].rec;try{rec.stop()}catch{}}
    const hi={ko:"한국어 모드로 전환합니다.",en:"English mode activated. How may I assist you?",zh:"已切换到中文模式。请问有什么需要？",ja:"日本語モードに切り替えました。",es:"Modo español activado.",fr:"Mode français activé."}[k];say(hi);return;}
+  if(/(무량공처|복마어주자|복마).*(등록|학습)/.test(t))return gestTrain(/무량/.test(t)?"void":"shrine");
+  if(/손동작.*(초기화|삭제)/.test(t)){gDB={};localStorage.removeItem("miyoe_gest");return say("등록한 영역전개 손동작을 지웠습니다.");}
   if(/인\s*(등록|학습|훈련)/.test(t))return sealTrain();
   if(/인\s*(알려|종류|목록)/.test(t))return say("인은 자, 축, 인, 묘, 진, 사, 오, 미, 신, 유, 술, 해 열두 개입니다. 치도리는 축 묘 신, 수둔 대폭포의 술은 인 축 신 묘 미 해 축 오 술 인 신 인 사 인 축 신 묘입니다.");
   if(/복마\s*어주자|伏魔/.test(t)){domain("shrine");return;}
