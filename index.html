@@ -475,6 +475,7 @@ async function handle(raw,voice){
    const hi={ko:"한국어 모드로 전환합니다.",en:"English mode activated. How may I assist you?",zh:"已切换到中文模式。请问有什么需要？",ja:"日本語モードに切り替えました。",es:"Modo español activado.",fr:"Mode français activé."}[k];say(hi);return;}
   if(/(무량공처|복마어주자|복마|옥견|누에|마허라).*(등록|학습)/.test(t))return gestTrain(/무량/.test(t)?"void":/옥견/.test(t)?"dog":/누에/.test(t)?"nue":/마허라/.test(t)?"mahora":"shrine");
   if(/손동작.*(초기화|삭제)/.test(t)){gDB={};localStorage.removeItem("miyoe_gest3");return say("등록한 영역전개 손동작을 지웠습니다.");}
+  if(/인(술)?\s*(초기화|삭제|지워)/.test(t)){sealDB={};sBuf=[];try{localStorage.removeItem("miyoe_seals3")}catch{}return say("등록한 인을 모두 지웠습니다.");}
   if(/인\s*(등록|학습|훈련)/.test(t))return sealTrain();
   if(/인\s*(알려|종류|목록)/.test(t))return say("인은 자, 축, 인, 묘, 진, 사, 오, 미, 신, 유, 술, 해 열두 개입니다. 치도리는 축 묘 신, 수둔 대폭포의 술은 인 축 신 묘 미 해 축 오 술 인 신 인 사 인 축 신 묘입니다.");
   const sm=t.match(/(옥견|누에|마허라)\s*(소환|나와|해줘|발동)?[.!]?$/);if(sm)return domain({옥견:"dog",누에:"nue",마허라:"mahora"}[sm[1]]);
