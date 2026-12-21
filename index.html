@@ -275,15 +275,28 @@ function drawHands(L,hit){const c=$("hc"),v=$("video"),W=c.clientWidth,H=c.clien
  const P=q=>[q.x*v.videoWidth*k+ox,q.y*v.videoHeight*k+oy];
  L.forEach(l=>{x.strokeStyle="rgba(25,211,230,.6)";x.lineWidth=2;
   [[0,1,2,3,4],[0,5,6,7,8],[0,9,10,11,12],[0,13,14,15,16],[0,17,18,19,20]].forEach(f=>{x.beginPath();f.forEach((i,n)=>{const[a,b]=P(l[i]);n?x.lineTo(a,b):x.moveTo(a,b)});x.stroke();});
-  l.forEach((q,i)=>{const[a,b]=P(q),t=[4,8,12,16,20].includes(i);x.beginPath();x.arc(a,b,t?9:4,0,7);x.fillStyle=t?(hit?"#e0607a":"#19d3e6"):"#fff";x.fill();});});}
+  l.forEach((q,i)=>{const[a,b]=P(q),t=[4,8,12,16,20].includes(i);x.beginPath();x.arc(a,b,t?9:4,0,7);x.fillStyle=t?(hit?"#e0607a":"#19d3e6"):"#fff";x.fill();});
+  [4,8,12,16,20].forEach((i,n)=>{const[a,b]=P(l[i]);x.save();x.translate(a,b-18);if(facing==="user")x.scale(-1,1);x.font="bold 18px sans-serif";x.textAlign="center";x.lineWidth=4;x.strokeStyle="#000";x.fillStyle="#fff";x.strokeText(n+1,0,0);x.fillText(n+1,0,0);x.restore();});});}
 function loop(){
  if(!camOn||!hand)return;
  const v=$("video");
  if(v.readyState>=2&&!dBusy&&performance.now()-lt>45){lt=performance.now();try{const r=hand.detectForVideo(v,performance.now());
-  const hasG=Object.keys(gDB).length>0,hit=r.landmarks.length===1&&r.landmarks.some(isGojo);drawHands(r.landmarks,hit);sealStep(r.landmarks);if(hasG&&!train)gestStep(r.landmarks);gHold=hit?gHold+1:0;
+  const hasG=Object.keys(gDB).length>0,hit=r.landmarks.length===1&&r.landmarks.some(isGojo);drawHands(r.landmarks,hit);sealStep(r.landmarks);if(!train&&!dBusy)wheelStep(r.landmarks);if(hasG&&!train)gestStep(r.landmarks);gHold=hit?gHold+1:0;
   sHold=isShrine(r.landmarks)?sHold+1:0;if(!hasG&&!dBusy&&!sCur&&Date.now()>gCool&&(gHold>=8||sHold>=8)){const k=sHold>=8?"shrine":"void";gCool=Date.now()+8000;gHold=sHold=0;domain(k);}}catch{}}
  requestAnimationFrame(loop);
 }
+const mimg=new Image();let mok=false,wAng=null,wT=0,wAcc=0;mimg.onload=()=>mok=true;mimg.src="mahora.gif";
+function gifWorld(){return new Promise(res=>{const g=document.createElement("img");g.src="mahora.gif";
+ g.style.cssText="position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#000;z-index:98;opacity:0;transition:opacity .6s";
+ document.body.appendChild(g);requestAnimationFrame(()=>g.style.opacity=1);
+ setTimeout(()=>{g.style.opacity=0;setTimeout(()=>{g.remove();res()},600)},5000);});}
+const isFist=l=>[[8,6],[12,10],[16,14],[20,18]].every(([t,p])=>d(l[t],l[0])<=d(l[p],l[0])*1.05);
+function wheelStep(L){const now=Date.now();
+ if(L.length===2&&L.every(isFist)){const[a,b]=L,ang=Math.atan2(b[9].y-a[9].y,b[9].x-a[9].x);
+  if(wAng!==null&&now-wT<500){let q=ang-wAng;while(q>Math.PI/2)q-=Math.PI;while(q<-Math.PI/2)q+=Math.PI;wAcc+=q;}else wAcc=0;
+  wAng=ang;wT=now;
+  if(Math.abs(wAcc)>1.4&&now>gCool){gCool=now+8000;wAcc=0;wAng=null;domain("mahora");}
+ }else if(now-wT>500){wAng=null;wAcc=0;}}
 const META={void:["無量空處","UNLIMITED VOID","영역전개. 무량공처.","Domain Expansion. Unlimited Void."],shrine:["伏魔御廚子","MALEVOLENT SHRINE","영역전개. 복마어주자.","Domain Expansion. Malevolent Shrine."],dog:["玉犬","DIVINE DOGS","옥견!","Divine Dogs!"],nue:["鵺","NUE","누에!","Nue!"],mahora:["魔虚羅","EIGHT-HANDLED SWORD DIVERGENT SILA DIVINE GENERAL MAHORAGA","팔악검 이계신장, 마허라!","Eight-Handled Sword Divergent Sila Divine General Mahoraga!"],chidori:["千鳥","CHIDORI","치도리!","Chidori!"],suiton:["水遁・大瀑布の術","WATER STYLE: GREAT WATERFALL","수둔, 대폭포의 술!","Water Style: Great Waterfall Technique!"]};
 /* ---------- 인(손동작) 인식 ---------- */
 const SEALS=["자","축","인","묘","진","사","오","미","신","유","술","해"],HJ={자:"子",축:"丑",인:"寅",묘:"卯",진:"辰",사:"巳",오:"午",미:"未",신:"申",유:"酉",술:"戌",해:"亥"};
@@ -338,7 +351,7 @@ async function domain(kind="void"){
  setTimeout(()=>el.classList.remove("on"),6200);
  await sleep(5000);await world(kind);dBusy=false;
 }
-function world(kind){const V=kind==="void";return new Promise(res=>{
+function world(kind){const V=kind==="void";if(kind==="mahora"&&mok)return gifWorld();return new Promise(res=>{
  const c=$("dw"),x=c.getContext("2d");c.width=innerWidth;c.height=innerHeight;c.style.display="block";c.style.opacity=0;
  requestAnimationFrame(()=>{c.style.transition="opacity 1s";c.style.opacity=1});
  const W=c.width,H=c.height,cx=W/2,cy=H/2,T0=performance.now(),u=Math.min(W,H)/90;
