@@ -187,7 +187,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* ---------- Gemini ---------- */
 async function gemini(parts,{search=false,sys="",tools=false}={}){
- const body={systemInstruction:{parts:[{text:`너는 'MIYOE'(My Infinite Yearning, One Eternal), 아이언맨의 자비스 같은 개인 AI 비서다. 주인에게 정중하고 침착하게 말한다. 답은 음성으로 읽히므로 짧고 명확하게(보통 2~4문장), 마크다운 없이. 현재 대화 언어: ${LANGS[lang].n}. 반드시 이 언어로 답해라. 카메라 켜기/끄기, 스캔, 지도·사이트 열기는 제공된 함수로 직접 실행하고 절대 못 한다고 하지 마라. 한국어로 말할 때 네 이름은 항상 '미여애'로 표기해라(MIYOE나 미요에라고 쓰지 마라). ${sys}`}]},
+ const body={systemInstruction:{parts:[{text:`너는 'MIYOE'(My Infinite Yearning, One Eternal), 아이언맨의 자비스 같은 개인 AI 비서다. 주인에게 정중하고 침착하게 말한다. 답은 음성으로 읽히므로 짧고 명확하게(보통 2~4문장), 마크다운 없이. 현재 대화 언어: ${LANGS[lang].n}. 반드시 이 언어로 답해라. 카메라 켜기/끄기, 스캔, 지도·사이트 열기는 제공된 함수로 직접 실행하고 절대 못 한다고 하지 마라. 다만 함수에 없는 일(웹페이지 안에서 누르기 등)을 한 것처럼 말하지 마라. 한국어로 말할 때 네 이름은 항상 '미여애'로 표기해라(MIYOE나 미요에라고 쓰지 마라). ${sys}`}]},
   contents:[...history.slice(-10),{role:"user",parts}]};
  let r,j,ns=false;
  const tries=search?[[MODEL,1],[FALLBACK,1],[MODEL,0],[FALLBACK,0]]:[[MODEL,0],[FALLBACK,0]];
@@ -266,30 +266,35 @@ async function initHand(){
  }catch(e){hand=null;$("hst").textContent="HAND: 로드 실패";console.warn(e);}
 }
 const d=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+let gW=[],sW=[],gOK=false,sOK=false,prevL=[];
+const vote=(w,v)=>{w.push(v?1:0);if(w.length>12)w.shift();return v&&w.length>=10&&w.reduce((a,b)=>a+b,0)>=10;};
+function smooth(L){const o=L.map(l=>{const q=prevL.find(m=>d(m[0],l[0])<.15);return q?l.map((c,i)=>({x:q[i].x*.5+c.x*.5,y:q[i].y*.5+c.y*.5,z:c.z})):l;});prevL=o;return o;}
 function dedupe(L){const o=[];for(const l of L){if(!o.some(m=>{const k=(d(m[0],m[9])||1)*.4;return d(m[0],l[0])<k&&d(m[9],l[9])<k}))o.push(l);}return o;}
+function fingerStr(l){const w=l[0];return [[8,6,"🟠"],[12,10,"🟡"],[16,14,"🟢"],[20,18,"🔵"]].filter(([t,p])=>d(l[t],w)>d(l[p],w)*1.05).map(x=>x[2]).join("")||"주먹";}
 function isGojo(l){
  const w=l[0],unit=d(l[5],l[17])||1,s=d(l[0],l[9])||1,a=-Math.PI/2-Math.atan2(l[9].y-w.y,l[9].x-w.x),ca=Math.cos(a),sa=Math.sin(a);
  const X=i=>((l[i].x-w.x)*ca-(l[i].y-w.y)*sa)/s;
  const fold=(t,p)=>d(l[t],w)<d(l[p],w)*1.02,up=(t,p)=>d(l[t],w)>d(l[p],w)*1.08;
  if(!(up(8,6)&&up(12,10)&&fold(16,14)&&fold(20,18)))return false;
  const tip=X(8)-X(12),base=X(5)-X(9);
- return (tip*base<0||Math.abs(tip)<Math.abs(base)*.35)&&d(l[8],l[12])<unit*.6;
+ return (tip*base<0||Math.abs(tip)<Math.abs(base)*.35)&&d(l[8],l[12])<unit*.6&&s>.05;
 }
+const FC=["#ff5a5a","#ffa23a","#ffe03a","#4ade80","#5aa0ff"];
 function drawHands(L,hit){const c=$("hc"),v=$("video"),W=c.clientWidth,H=c.clientHeight;
  if(c.width!==W||c.height!==H){c.width=W;c.height=H;}
  const x=c.getContext("2d");x.clearRect(0,0,W,H);if(!v.videoWidth)return;
  const k=Math.max(W/v.videoWidth,H/v.videoHeight),ox=(W-v.videoWidth*k)/2,oy=(H-v.videoHeight*k)/2;
  const P=q=>[q.x*v.videoWidth*k+ox,q.y*v.videoHeight*k+oy];
- L.forEach(l=>{x.strokeStyle="rgba(25,211,230,.6)";x.lineWidth=2;
-  [[0,1,2,3,4],[0,5,6,7,8],[0,9,10,11,12],[0,13,14,15,16],[0,17,18,19,20]].forEach(f=>{x.beginPath();f.forEach((i,n)=>{const[a,b]=P(l[i]);n?x.lineTo(a,b):x.moveTo(a,b)});x.stroke();});
-  l.forEach((q,i)=>{const[a,b]=P(q),t=[4,8,12,16,20].includes(i);x.beginPath();x.arc(a,b,t?9:4,0,7);x.fillStyle=t?(hit?"#e0607a":"#19d3e6"):"#fff";x.fill();});
-  [4,8,12,16,20].forEach((i,n)=>{const[a,b]=P(l[i]);x.save();x.translate(a,b-18);if(facing==="user")x.scale(-1,1);x.font="bold 18px sans-serif";x.textAlign="center";x.lineWidth=4;x.strokeStyle="#000";x.fillStyle="#fff";x.strokeText(n+1,0,0);x.fillText(n+1,0,0);x.restore();});});}
+ L.forEach(l=>{x.lineWidth=3;
+  [[0,1,2,3,4],[0,5,6,7,8],[0,9,10,11,12],[0,13,14,15,16],[0,17,18,19,20]].forEach((f,fi)=>{x.strokeStyle=FC[fi];x.beginPath();f.forEach((i,n)=>{const[a,b]=P(l[i]);n?x.lineTo(a,b):x.moveTo(a,b)});x.stroke();});
+  l.forEach((q,i)=>{const[a,b]=P(q),t=[4,8,12,16,20].includes(i);x.beginPath();x.arc(a,b,t?9:4,0,7);x.fillStyle=i?FC[Math.ceil(i/4)-1]:"#fff";x.fill();if(t){x.lineWidth=hit?4:2;x.strokeStyle="#fff";x.stroke();}});
+  });}
 function loop(){if(!handOn)return;
  if(!camOn||!hand)return;
  const v=$("video");
- if(v.readyState>=2&&!dBusy&&performance.now()-lt>33){lt=performance.now();try{const r=hand.detectForVideo(v,performance.now());r.landmarks=dedupe(r.landmarks);
-  $("hst").textContent="HAND: "+r.landmarks.length+"손";const hasG=Object.keys(gDB).length>0,hit=r.landmarks.length===1&&r.landmarks.some(isGojo);drawHands(r.landmarks,hit);sealStep(r.landmarks);if(!train&&!dBusy)wheelStep(r.landmarks);if(hasG&&!train)gestStep(r.landmarks);gHold=hit?gHold+1:Math.max(0,gHold-1);
-  sHold=isShrine(r.landmarks)?sHold+1:Math.max(0,sHold-1);if(!hasG&&!dBusy&&Date.now()>gCool&&(gHold>=8||sHold>=8)){const k=sHold>=8?"shrine":"void";gCool=Date.now()+8000;gHold=sHold=0;domain(k);}}catch{}}
+ if(v.readyState>=2&&!dBusy&&performance.now()-lt>33){lt=performance.now();try{const r=hand.detectForVideo(v,performance.now());r.landmarks=smooth(dedupe(r.landmarks.filter((_,i)=>{const h=(r.handedness||r.handednesses||[])[i];return !h||!h[0]||h[0].score>=.6;})));
+  $("hst").textContent="HAND "+(r.landmarks.map(fingerStr).join(" / ")||"없음");const hasG=Object.keys(gDB).length>0,hit=r.landmarks.length===1&&r.landmarks.some(isGojo);drawHands(r.landmarks,hit);sealStep(r.landmarks);if(!train&&!dBusy)wheelStep(r.landmarks);if(hasG&&!train)gestStep(r.landmarks);gOK=vote(gW,hit);
+  sOK=vote(sW,isShrine(r.landmarks));if(!dBusy&&Date.now()>gCool&&((!gDB.void&&gOK)||(!gDB.shrine&&sOK))){const k=(!gDB.shrine&&sOK)?"shrine":"void";gCool=Date.now()+8000;gW.length=sW.length=0;gOK=sOK=false;domain(k);}}catch{}}
  requestAnimationFrame(loop);
 }
 let wAng=null,wT=0,wAcc=0;
@@ -411,10 +416,10 @@ let dBusy=false,sHold=0,facing="user",lastSaid="",mute=0,lt=0;
 const nz=x=>x.toLowerCase().replace(/[^0-9a-z가-힣]/g,"");
 function echo(t){const a=nz(t),b=nz(lastSaid);if(a.length<2||!b)return false;if(b.includes(a))return true;let h=0;for(let i=0;i<a.length-1;i++)if(b.includes(a.substr(i,2)))h++;return h/(a.length-1)>.7;}
 function isShrine(L){
- const pat=l=>{const w=l[0],up=(t,p)=>d(l[t],w)>d(l[p],w)*1.05,fo=(t,p)=>d(l[t],w)<d(l[p],w)*1.02;return up(12,10)&&up(16,14)&&fo(8,6)&&fo(20,18);};
+ const pat=l=>{const w=l[0],e=(t,p)=>d(l[t],w)/(d(l[p],w)||1),on=Math.min(e(12,10),e(16,14)),off=Math.max(e(8,6),e(20,18));return on>1.04&&on>off+.1;};
  if(L.length===1)return pat(L[0]);
- if(L.length!==2||!pat(L[0])||!pat(L[1]))return false;
- const s=d(L[0][0],L[0][9])||1;return d(L[0][12],L[1][12])<s*.9&&d(L[0][16],L[1][16])<s*.9;}
+ if(L.length!==2||!(pat(L[0])||pat(L[1])))return false;
+ const s=d(L[0][0],L[0][9])||1;return d(L[0][12],L[1][12])<s*1.2;}
 async function domain(kind="void"){
  if(dBusy)return;dBusy=true;const wd=setTimeout(()=>{dBusy=false;$("dw").style.display="none"},17000);try{await domain2(kind);}finally{clearTimeout(wd);dBusy=false;}}
 async function domain2(kind){const el=$("domain"),V=kind==="void";
@@ -541,8 +546,13 @@ async function handle(raw,voice){
    const hi={ko:"한국어 모드로 전환합니다.",en:"English mode activated. How may I assist you?",zh:"已切换到中文模式。请问有什么需要？",ja:"日本語モードに切り替えました。",es:"Modo español activado.",fr:"Mode français activé."}[k];say(hi);return;}
   if(PAGE&&/(사진|이미지|그림).*(저장|다운|담아)|(저장|다운).*(사진|이미지)/.test(t))return savePhoto();
   if(PAGE&&(/(이\s*페이지|여기|화면|이거|이\s*글).*(요약|정리|내용)/.test(t)||/요약해/.test(t))){say("읽어볼게요.");const r=await gemini([{text:"다음은 웹페이지 내용이다. 한국어로 3문장 이내로 핵심만 요약해라.\n제목: "+PAGE.title+"\n"+PAGE.text}]);return say(r.text);}
+  if(/(들어가|눌러|열어|가\s*봐|가줘|이동|보여)/.test(t)&&($("stage").classList.contains("view"))){
+   const cand=nz(t.replace(/(탭|메뉴|으로|를|을|좀)/g," ").replace(/(들어가\s*봐|들어가줘|들어가|눌러\s*줘|눌러|열어\s*줘|열어|가\s*봐|가줘|이동해줘|이동|보여줘|보여|해줘|줘|봐)\s*$/,""));
+   if(!PAGE&&cand.length>=2&&!/(관련|결과|번째|아무)/.test(t))return say("박스 안 화면을 아직 읽지 못했습니다. 잠시 뒤에 다시 말씀해 주세요.");
+   if(PAGE&&cand.length>=2){const ls=PAGE.links.filter(l=>l.h&&l.t);const hit=ls.find(l=>nz(l.t)===cand)||ls.filter(l=>nz(l.t).includes(cand)).sort((a,b)=>a.t.length-b.t.length)[0];
+    if(hit)return openUrl(hit.t,hit.h,false);}}
   if(PAGE&&PAGE.links.length&&/(들어가|열어|눌러|보여)/.test(t)&&/(번째|결과|아무거나|아무|링크)/.test(t)){
-   const o={첫:0,두:1,세:2,네:3,다섯:4,여섯:5},n=t.match(/(\d+)\s*번째/),w=t.match(/(첫|두|세|네|다섯|여섯)\s*번째/),Ls=PAGE.links.filter((l,i,a)=>a.findIndex(x=>x.h===l.h)===i);
+   const o={첫:0,두:1,세:2,네:3,다섯:4,여섯:5},n=t.match(/(\d+)\s*번째/),w=t.match(/(첫|두|세|네|다섯|여섯)\s*번째/),Ls=PAGE.links.filter((l,i,a)=>l.t.length>5&&a.findIndex(x=>x.h===l.h)===i);
    const i=n?n[1]-1:w?o[w[1]]:Math.random()*Ls.length|0,L=Ls[i]||Ls[0];return openUrl(L.t,L.h,false);}
   {const m1=t.match(/(네이버|다음|구글|덕덕고|빙|유튜브|깃허브|위키)(?:에서|에|으로)?\s+(.+?)\s*(?:을|를)?\s*(?:검색|찾아|서치)/),m2=t.match(/^(.+?)\s*(?:을|를)?\s*(네이버|다음|구글|덕덕고|빙|유튜브|깃허브|위키)(?:에서|에)\s*(?:검색|찾아)/);
    const mm=m1?[m1[1],m1[2]]:m2?[m2[2],m2[1]]:null;
