@@ -182,7 +182,7 @@ function speak_(t){sb_(t);}
 function sb_(t){if(!("speechSynthesis" in window))return;speechSynthesis.cancel();lastSaid=t;mute=Date.now()+t.length*260+2500;
  const u=new SpeechSynthesisUtterance(t.replace(/[*#_`]/g,"").replace(/miyoe/gi,lang==="ko"?"미여애":"Mee-yeo-eh"));u.lang=LANGS[lang].rec;u.rate=vs.rate||1.02;u.pitch=vs.pitch||1;
  const v=speechSynthesis.getVoices().find(v=>vs.voice&&v.name===vs.voice)||speechSynthesis.getVoices().find(v=>v.lang.replace("_","-").startsWith(LANGS[lang].rec.slice(0,2)));if(v)u.voice=v;
- u.onstart=()=>{state("SPEAKING");if(rec)try{rec.stop()}catch{}};u.onend=u.onerror=()=>{mute=Date.now()+1200;state(micOn?"LISTENING":"STANDBY");};speechSynthesis.speak(u);}
+ u.onstart=()=>{state("SPEAKING");if(rec)try{rec.stop()}catch{}};u.onend=u.onerror=()=>{mute=Date.now()+1200;state(micOn?"LISTENING":"STANDBY");setTimeout(kick,1300);};speechSynthesis.speak(u);}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* ---------- Gemini ---------- */
@@ -361,6 +361,8 @@ async function weather(place,tom){
 async function wl(on){try{if(on){WL=await navigator.wakeLock.request("screen");}else if(WL){await WL.release();WL=null;}}catch{}}
 document.addEventListener("visibilitychange",()=>{if(wlWant&&document.visibilityState==="visible")wl(true)});
 const dimSet=on=>{$("dim").style.display=on?"block":"none"};$("dim").onclick=()=>dimSet(false);
+function kick(){if(!micOn||!rec||recOn||speechSynthesis.speaking||musicOn()||Date.now()<mute)return;
+ try{rec.start();recFail=0}catch{if(++recFail>=2){recFail=0;try{rec.abort()}catch{}micStart();}}}
 let lastLinks=[],recOn=false,recT=0,recFail=0,PAGE=null;
 addEventListener("message",e=>{const d=e.data;try{if(d&&d.miyoe===1&&PROXY&&e.origin===new URL(PROXY).origin)PAGE=d;}catch{}});
 async function savePhoto(){
@@ -374,9 +376,11 @@ const SS={네이버:["https://m.search.naver.com/search.naver?query=",0],다음:
 /* ---------- 내 파일 (이 기기에 저장) ---------- */
 const idb=new Promise(r=>{try{const q=indexedDB.open("miyoe_files",1);q.onupgradeneeded=()=>q.result.createObjectStore("f");q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)}catch{r(null)}});
 const idbDo=async(m,k,v)=>{const db=await idb;if(!db)return null;return new Promise(r=>{const o=db.transaction("f",m==="put"||m==="del"?"readwrite":"readonly").objectStore("f"),q=m==="put"?o.put(v,k):m==="del"?o.delete(k):m==="all"?o.getAllKeys():o.get(k);q.onsuccess=()=>r(q.result);q.onerror=()=>r(null);});};
-let FL=[],curSong="";const isAud=n=>/\.(mp3|m4a|wav|flac|aac|ogg|opus)$/i.test(n);
+let FL=[],curSong="";const musicOn=()=>!!curSong&&!au.paused&&!au.ended;const isAud=n=>/\.(mp3|m4a|wav|flac|aac|ogg|opus)$/i.test(n);
 idbDo("all").then(r=>FL=r||[]);au.onended=()=>songStep(1);
-async function addFiles(fs){for(const f of fs)await idbDo("put",f.name,f);FL=await idbDo("all")||[];fileCard();say(fs.length+"개 파일을 저장했습니다.");}
+async function addFiles(fs){let ok=0;for(const f of fs){try{if(await idbDo("put",f.name,f))ok++}catch{}}FL=await idbDo("all")||[];fileCard();say(ok?ok+"개 파일을 저장했습니다.":"파일을 저장하지 못했습니다. 저장 공간이나 브라우저 설정을 확인해 주세요.");}
+addEventListener("dragover",e=>e.preventDefault());
+addEventListener("drop",e=>{e.preventDefault();const f=[...((e.dataTransfer&&e.dataTransfer.files)||[])];if(f.length)addFiles(f);});
 function songStep(k){const L=FL.filter(isAud);if(!L.length)return;const i=L.indexOf(curSong);return openFile(L[(i+k+L.length)%L.length]);}
 function playerNode(name){const d=document.createElement("div");d.className="card";const t=document.createElement("div");t.textContent="♪ "+name;d.append(t);
  const row=document.createElement("div");row.style.cssText="display:flex;gap:18px;justify-content:center;margin-top:12px;font-size:28px";
@@ -391,8 +395,8 @@ async function openFile(name){const f=await idbDo("get",name);if(!f)return say("
  else n=cardNode("이 형식은 화면 안에서 열 수 없습니다.");
  viewShow(name,n,null);say("엽니다.");}
 function fileCard(){const d=document.createElement("div");d.className="card";
- const lb=document.createElement("label");lb.textContent="＋ 파일 추가";lb.style.cssText="display:inline-block;padding:10px 14px;border:1px solid var(--c,#19d3e6);border-radius:10px;margin-bottom:10px";
- const inp=document.createElement("input");inp.type="file";inp.multiple=true;inp.accept="audio/*,video/*,image/*,application/pdf,text/*";inp.style.display="none";inp.onchange=()=>addFiles([...inp.files]);lb.append(inp);d.append(lb);
+ const lb=document.createElement("label");lb.textContent="＋ 파일 추가";lb.style.cssText="position:relative;display:inline-block;padding:10px 14px;border:1px solid var(--c,#19d3e6);border-radius:10px;margin-bottom:10px";
+ const inp=document.createElement("input");inp.type="file";inp.multiple=true;inp.style.cssText="position:absolute;inset:0;opacity:0;width:100%;height:100%";inp.onchange=()=>addFiles([...inp.files]);lb.append(inp);d.append(lb);
  FL.forEach(n=>{const r=document.createElement("div");r.style.cssText="display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid #ffffff22";
   const a=document.createElement("span");a.textContent=n;a.style.flex="1";a.onclick=()=>openFile(n);
   const x=document.createElement("span");x.textContent="✕";x.onclick=async()=>{await idbDo("del",n);FL=await idbDo("all")||[];fileCard();};r.append(a,x);d.append(r);});
@@ -497,7 +501,7 @@ function micStart(){
  micOn=true;$("mic").textContent="MIC: ON";$("mic").classList.remove("off");
  rec=new SR();rec.lang=LANGS[lang].rec;rec.continuous=false;rec.interimResults=true;
  rec.onresult=e=>{const R=e.results[e.results.length-1];const t=R[0].transcript.trim();if(speechSynthesis.speaking||Date.now()<mute||echo(t))return;if(!R.isFinal){$("last").textContent="듣는 중: "+t;return;}if(t)handle(t,true);};
- rec.onstart=()=>{recOn=true;recT=Date.now()};rec.onend=()=>{recOn=false;if(micOn&&!speechSynthesis.speaking&&au.paused&&Date.now()>mute)setTimeout(()=>{try{rec.start()}catch{}},300);};
+ rec.onstart=()=>{recOn=true;recT=Date.now();state("LISTENING")};rec.onend=()=>{recOn=false;setTimeout(kick,400);};
  rec.onerror=e=>{if(e.error!=="no-speech"&&e.error!=="aborted")$("last").textContent="음성 오류: "+e.error+(/not-allowed/.test(e.error)?" (마이크/받아쓰기 권한 필요)":"");};
  try{rec.start();state("LISTENING");}catch{}
 }
@@ -507,8 +511,7 @@ $("mic").onclick=()=>micOn?micStop():micStart();
 setInterval(()=>{if(!micOn||!rec)return;
  if(speechSynthesis.speaking&&Date.now()>mute+4000)speechSynthesis.cancel();
  if(recOn&&Date.now()-recT>25000){try{rec.abort()}catch{}recOn=false;}
- if(recOn||speechSynthesis.speaking||!au.paused||Date.now()<mute)return;
- try{rec.start();recFail=0}catch{if(++recFail>=2){recFail=0;try{rec.abort()}catch{}micStart();}}},1200);
+ kick();},1200);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&micOn){try{rec.abort()}catch{}recOn=false;}});
 speechSynthesis.onvoiceschanged=()=>{};
 
@@ -569,7 +572,7 @@ async function handle(raw,voice){
   if(/내\s*(파일|노래|음악|곡)|(파일|노래|음악)\s*(목록|추가|불러)/.test(t)){fileCard();return say("내 파일입니다. 파일 추가 버튼으로 노래를 넣을 수 있어요.");}
   if(/^(다음|넘겨)/.test(t)&&curSong)return songStep(1);
   if(/(이전\s*곡|전\s*곡)/.test(t)&&curSong)return songStep(-1);
-  if(/(일시\s*정지|노래\s*(꺼|멈춰|정지|그만))/.test(t)&&!au.paused){au.pause();return say("멈췄습니다.");}
+  if(/(일시\s*정지|노래\s*(꺼|멈춰|정지|그만))/.test(t)&&musicOn()){au.pause();return say("멈췄습니다.");}
   if(/^(노래|음악)\s*(틀어|재생|들려)/.test(t)){const L=FL.filter(isAud);if(!L.length){fileCard();return say("저장된 노래가 없습니다. 파일을 추가해 주세요.");}return openFile(L[Math.random()*L.length|0]);}
   const fm=t.match(/(.+?)\s*(틀어|재생|열어|보여|실행)\s*(줘|줘요|봐)?[.!]?$/);
   if(fm&&FL.length){const q=nz(fm[1]);const hit=q.length>1&&FL.find(n=>{const b=nz(n.replace(/\.[^.]+$/,""));return b.includes(q)||q.includes(b)});if(hit)return openFile(hit);}
