@@ -81,6 +81,8 @@ body.scanning #scanline{opacity:1;animation:scan 1.6s ease-in-out infinite alter
 <div id="vp"><div class="box" style="padding:20px;width:min(94%,440px);max-height:90vh;overflow:auto;display:flex;flex-direction:column;gap:10px">
 <b class="mono" style="color:#8ff3ff">VOICE SETTINGS</b>
 <label>기본 음성</label><select id="vsel"></select>
+<label>음량 <span id="vvolv"></span></label><input id="vvol" type="range" min="0" max="1" step="0.05">
+<small>아이패드에서는 음량 막대가 적용되지 않을 수 있어요. 0(음소거)은 항상 조용합니다.</small>
 <label>속도</label><input id="vrate" type="range" min="0.6" max="1.6" step="0.05">
 <label>높낮이</label><input id="vpitch" type="range" min="0.5" max="1.6" step="0.05">
 <button id="vtest">테스트</button><button id="vreset">기본값으로 되돌리기</button><div id="vstat"></div><button id="vclose">닫기</button></div></div>
@@ -89,7 +91,7 @@ body.scanning #scanline{opacity:1;animation:scan 1.6s ease-in-out infinite alter
   <header class="box">
     <div><b class="mono">MIYOE</b> <small class="mono">My Infinite Yearning, One Eternal</small>
       <div class="ko">나의 무한한 그리움, 영원한 하나뿐인 사람</div></div>
-    <div class="badges"><span id="state" class="badge mono">STANDBY</span><span id="vbadge" class="badge mono">VOICE: BASIC</span><span id="camsw" class="badge mono">CAM: 전환</span><span id="mic" class="badge off mono">MIC: OFF</span></div>
+    <div class="badges"><span id="state" class="badge mono">STANDBY</span><span id="vbadge" class="badge mono">VOICE: BASIC</span><span id="camsw" class="badge mono">CAM: 전환</span><span id="mic" class="badge off mono">MIC: OFF</span><span id="mute" class="badge mono">SOUND: ON</span></div>
   </header>
   <div id="stage" class="box">
     <video id="video" playsinline muted></video><div id="scanline"></div>
@@ -156,10 +158,12 @@ function state(t){$("state").textContent=t;document.body.classList.toggle("activ
 function show(t,links){$("msg").textContent=t;$("links").innerHTML="";(links||[]).forEach(l=>{const a=document.createElement("a");a.href=l.u;a.target="_blank";a.rel="noopener";a.textContent=l.t;$("links").append(a);});}
 function say(t,speak=true,links,vt){show(t,links);if(vt)viewShow(vt,cardNode(t,links),null,camOn);logs.push("MIYOE: "+t);sv();if(speak)speak_(t);}
 function speak_(t){sb_(t);}
-function sb_(t){if(!("speechSynthesis" in window))return;speechSynthesis.cancel();lastSaid=t;mute=Date.now()+t.length*260+2500;
- const u=new SpeechSynthesisUtterance(t.replace(/[*#_`]/g,"").replace(/miyoe/gi,lang==="ko"?"미여애":"Mee-yeo-eh"));u.lang=LANGS[lang].rec;u.rate=vs.rate||1.02;u.pitch=vs.pitch||1;
+function sb_(t){if(!("speechSynthesis" in window))return;speechSynthesis.cancel();if(vol()===0){setTimeout(kick,400);return;}lastSaid=t;mute=Date.now()+t.length*260+2500;
+ const u=new SpeechSynthesisUtterance(t.replace(/[*#_`]/g,"").replace(/miyoe/gi,lang==="ko"?"미여애":"Mee-yeo-eh"));u.lang=LANGS[lang].rec;u.rate=vs.rate||1.02;u.pitch=vs.pitch||1;u.volume=vol();
  const v=speechSynthesis.getVoices().find(v=>vs.voice&&v.name===vs.voice)||speechSynthesis.getVoices().find(v=>v.lang.replace("_","-").startsWith(LANGS[lang].rec.slice(0,2)));if(v)u.voice=v;
  u.onstart=()=>{state("SPEAKING");if(rec)try{rec.stop()}catch{}};u.onend=u.onerror=()=>{mute=Date.now()+1200;state(micOn?"LISTENING":"STANDBY");setTimeout(kick,1300);};speechSynthesis.speak(u);}
+const vol=()=>vs.vol??0.6;
+function setVol(v){vs.vol=Math.round(Math.max(0,Math.min(1,v))*100)/100;au.volume=vs.vol;if(!vs.vol&&window.speechSynthesis)speechSynthesis.cancel();vsave();}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* ---------- Gemini ---------- */
@@ -239,7 +243,7 @@ const svT=()=>{try{localStorage.setItem("miyoe_timers",JSON.stringify(TM))}catch
 function parseDur(t){let ms=0,m;if(m=t.match(/(\d+(?:\.\d+)?)\s*시간/))ms+=m[1]*36e5;if(/반\s*시간/.test(t))ms+=18e5;if(m=t.match(/(\d+)\s*분/))ms+=m[1]*6e4;if(m=t.match(/(\d+)\s*초/))ms+=m[1]*1e3;return ms;}
 function fmtDur(ms){const q=Math.round(ms/1e3),h=q/3600|0,m=(q%3600)/60|0,r=q%60;return((h?h+"시간 ":"")+(m?m+"분 ":"")+(r&&!h?r+"초":"")).trim()||"0초";}
 function addTimer(at,lab){TM.push({at,lab});svT();}
-function beep(){try{const c=new(window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator(),g=c.createGain();o.connect(g);g.connect(c.destination);o.frequency.value=880;g.gain.value=.2;o.start();setTimeout(()=>{o.stop();c.close()},700);}catch{}}
+function beep(){try{const c=new(window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator(),g=c.createGain();o.connect(g);g.connect(c.destination);o.frequency.value=880;g.gain.value=.2*vol();o.start();setTimeout(()=>{o.stop();c.close()},700);}catch{}}
 setInterval(()=>{const n=Date.now(),due=TM.filter(x=>x.at<=n);if(!due.length)return;TM=TM.filter(x=>x.at>n);svT();due.forEach(x=>{beep();try{navigator.vibrate&&navigator.vibrate([300,150,300])}catch{}say(x.lab?x.lab+" 시간입니다.":"설정한 시간이 되었습니다.")})},1000);
 const WX={0:"맑음",1:"대체로 맑음",2:"구름 조금",3:"흐림",45:"안개",48:"안개",51:"이슬비",53:"이슬비",55:"이슬비",61:"비",63:"비",65:"강한 비",71:"눈",73:"눈",75:"강한 눈",80:"소나기",81:"소나기",82:"강한 소나기",95:"뇌우",96:"뇌우",99:"뇌우"};
 async function weather(place,tom){
@@ -255,81 +259,146 @@ async function weather(place,tom){
 function kick(){if(!micOn||!rec||recOn||speechSynthesis.speaking||musicOn()||Date.now()<mute)return;
  try{rec.start();recFail=0}catch{if(++recFail>=2){recFail=0;try{rec.abort()}catch{}micStart();}}}
 /* ---------- 3D 홀로그램 ---------- */
-async function gx(prompt,{search=false,json=false,sys=""}={}){
- const body={systemInstruction:{parts:[{text:sys||"너는 정확한 기술 조사 도우미다. 한국어로 자세히 답한다. 모르는 수치는 지어내지 않는다."}]},contents:[{role:"user",parts:[{text:prompt}]}]};
+async function gx(prompt,{search=false,json=false,sys="",img=null}={}){
+ const parts=[{text:prompt}];if(img)parts.unshift({inlineData:{mimeType:"image/jpeg",data:img}});
+ const body={systemInstruction:{parts:[{text:sys||"너는 정확한 기술 조사 도우미다. 한국어로 자세히 답한다. 모르는 수치는 지어내지 않는다."}]},contents:[{role:"user",parts}]};
  if(search)body.tools=[{google_search:{}}];
- if(json)body.generationConfig={responseMimeType:"application/json",temperature:.4};
+ if(json)body.generationConfig={responseMimeType:"application/json",temperature:.2,maxOutputTokens:32768};
  let err="";
  for(const m of [MODEL,FALLBACK]){
-  try{const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`,{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":API},body:JSON.stringify(body),signal:AbortSignal.timeout(60000)});
+  try{const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`,{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":API},body:JSON.stringify(body),signal:AbortSignal.timeout(120000)});
    const j=await r.json();
    if(r.ok){const t=(j.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("").trim();if(t)return t;err="빈 응답";}
    else{err=j.error?.message||String(r.status);if([401,403].includes(r.status))break;}}
   catch{err="응답 시간이 초과되었습니다.";}}
  throw new Error(err);}
-const holoPrompt=(topic,info)=>`아래 대상을 3D 홀로그램으로 보여줄 모델 설계도를 JSON으로만 출력해라.
-규칙: y축이 위쪽이다. 전체 크기는 대략 지름 3 안쪽. 도형은 box, sphere, cylinder, cone, torus, capsule, lathe, tube를 쓴다. 부품은 12~24개이고 작은 디테일(링, 플랜지, 배관, 볼트 자리)도 넣는다. 실제 구조의 위치와 비율을 살려서 부품끼리 자연스럽게 이어 붙게 배치하고, 허공에 뜨거나 같은 자리에 겹치지 않게 한다. 축대칭인 부품(노즐, 연소실, 탱크, 병, 컵 등)은 반드시 lathe로 곡선 윤곽을 그린다.
-size 의미: box=[가로,높이,깊이], sphere=[반지름], cylinder=[윗반지름,아랫반지름,높이], cone=[밑반지름,높이], torus=[반지름,굵기], capsule=[반지름,몸통길이], lathe는 "profile":[[반지름,높이],...](아래에서 위로 8~16개 점, 높이는 부품 중심 기준)을 쓰고 size는 [1], tube는 "path":[[x,y,z],...](3~8개 점)과 size=[관 반지름]을 쓴다. rot은 도(degree) 단위 [x,y,z]. 색은 #rrggbb.
-스키마: {"title":"이름","summary":"두 문장 요약","parts":[{"name":"부품 이름","shape":"cylinder","pos":[0,0,0],"size":[0.3,0.3,1],"rot":[0,0,0],"color":"#ffaa44","info":"이 부품의 역할과 원리를 3~4문장으로"}]}
-예시 일부(로켓 엔진): {"name":"연소실","shape":"cylinder","pos":[0,0.3,0],"size":[0.45,0.45,0.9],"rot":[0,0,0],"color":"#ff8844","info":"연료와 산화제가 섞여 타는 곳이다. ..."},{"name":"노즐","shape":"lathe","pos":[0,-0.6,0],"size":[1],"rot":[0,0,0],"color":"#ffcc66","profile":[[0.15,0.5],[0.12,0.25],[0.2,0],[0.42,-0.3],[0.65,-0.6]],"info":"..."}
-${info?"조사한 내용:\n"+info+"\n":""}대상: ${topic}`;
+const SHAPES=["box","sphere","cylinder","cone","torus","capsule","lathe","tube","loft","extrude"];
+const RULES=`좌표: y가 위, x가 오른쪽, z가 앞(보는 사람 쪽). 모델 전체는 대략 지름 3 안에 넣는다.
+도형과 필드:
+- loft: 가장 중요한 도형. 단면을 이어 붙인 곡면. "sections":[{"c":[x,y,z],"r":[가로반지름,세로반지름]},...] 5~14개. 중심이 휘어도 되고 단면 크기가 계속 변해도 된다. 장기, 동체, 차체 일부, 몸통, 날개 뿌리처럼 둥글고 비대칭인 모양은 반드시 loft로 만든다. 끝을 뾰족하게 하려면 마지막 반지름을 0.01로.
+- extrude: 옆에서 본 윤곽을 두께만큼 밀어낸 것. "outline":[[x,y],...] 8~30점(순서대로 한 바퀴), size=[z방향 두께]. 차체 옆모습, 날개, 핀, 프레임.
+- lathe: 축대칭. "profile":[[반지름,높이],...] 아래에서 위로 8~20점.
+- tube: "path":[[x,y,z],...] 3~10점, size=[관 반지름]. 혈관, 배관, 전선.
+- box=[가로,높이,깊이], sphere=[반지름], cylinder=[윗반지름,아랫반지름,높이], cone=[밑반지름,높이], torus=[반지름,굵기], capsule=[반지름,길이]
+공통: "pos"는 부품 위치, sections/outline/profile/path 좌표는 pos 기준 상대좌표. "rot"은 도 단위. "scale":[x,y,z]로 찌그러뜨릴 수 있다. 똑같은 부품이 여러 개면(바퀴, 날개, 노즐) "copies":[[x,y,z],...]에 추가 위치를 적는다. 색은 #rrggbb, 부품마다 구분되게.
+box와 sphere를 쌓아 대충 만드는 것은 금지한다. 겉모습만 보고도 무엇인지 알 수 있어야 한다.`;
+const SCHEMA=`스키마: {"title":"이름","summary":"두 문장 요약","parts":[{"name":"부품 이름","shape":"loft","pos":[0,0,0],"sections":[{"c":[0,-1,0],"r":[0.01,0.01]},{"c":[0.1,-0.5,0],"r":[0.4,0.35]},{"c":[0,0.2,0],"r":[0.5,0.45]}],"size":[1],"rot":[0,0,0],"color":"#ffaa44","info":"역할과 원리 3~4문장"}]}`;
+const pj=r=>{try{return JSON.parse(r.replace(/^```(?:json)?|```$/gm,"").trim());}catch{return JSON.parse(r.slice(r.indexOf("{"),r.lastIndexOf("}")+1));}};
+function clean(m){
+ const num=v=>isFinite(+v)?+v:0,n3=(a,d=[0,0,0])=>{a=Array.isArray(a)?a:[];return[0,1,2].map(i=>a[i]!==undefined&&isFinite(+a[i])?+a[i]:d[i]);};
+ const list=a=>Array.isArray(a)?a:[];
+ return (list(m&&m.parts)).filter(p=>p&&p.name).slice(0,40).map(p=>({name:String(p.name),shape:SHAPES.includes(p.shape)?p.shape:"box",
+  profile:list(p.profile).map(q=>[num(q&&q[0]),num(q&&q[1])]),outline:list(p.outline).map(q=>[num(q&&q[0]),num(q&&q[1])]),path:list(p.path).map(q=>n3(q)),
+  sections:list(p.sections).filter(Boolean).map(s=>({c:n3(s.c),r:[0,1].map(i=>Math.max(.005,Math.abs(num(Array.isArray(s.r)?(s.r[i]??s.r[0]):s.r))))})),
+  copies:list(p.copies).slice(0,12).map(q=>n3(q)),scale:n3(p.scale,[1,1,1]),pos:n3(p.pos),rot:n3(p.rot),
+  size:list(p.size).map(v=>+v>0?+v:.3),color:/^#[0-9a-f]{6}$/i.test(p.color||"")?p.color:"#19d3e6",info:String(p.info||"")}));}
+function geoOf(THREE,p){const a=p.size;switch(p.shape){
+ case"sphere":return new THREE.SphereGeometry(a[0]||.3,28,20);
+ case"cylinder":return new THREE.CylinderGeometry(a[0]??.2,a[1]??a[0]??.2,a[2]||.6,28);
+ case"cone":return new THREE.ConeGeometry(a[0]||.3,a[1]||.6,28);
+ case"torus":return new THREE.TorusGeometry(a[0]||.4,a[1]||.08,12,40);
+ case"capsule":return new THREE.CapsuleGeometry(a[0]||.2,a[1]||.5,6,18);
+ case"lathe":{const pts=(p.profile.length>=2?p.profile:[[.3,-.3],[.3,.3]]).map(q=>new THREE.Vector2(Math.max(.001,Math.abs(q[0])),q[1]));return new THREE.LatheGeometry(pts,36);}
+ case"tube":{const pts=(p.path.length>=2?p.path:[[0,-.5,0],[0,.5,0]]).map(q=>new THREE.Vector3(...q));return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),48,a[0]||.05,14,false);}
+ case"extrude":{if(p.outline.length<3)break;const s=new THREE.Shape(p.outline.map(q=>new THREE.Vector2(q[0],q[1]))),d=a[0]||.3,b=Math.min(.04,d*.15);
+  const g=new THREE.ExtrudeGeometry(s,{depth:d,bevelEnabled:true,bevelThickness:b,bevelSize:b,bevelOffset:-b,bevelSegments:2});g.translate(0,0,-d/2);return g;}
+ case"loft":{const S=p.sections;if(S.length<2)break;
+  const C=new THREE.CatmullRomCurve3(S.map(s=>new THREE.Vector3(...s.c)),false,"centripetal"),N=(S.length-1)*4,M=28,v=[],ix=[];
+  const X=new THREE.Vector3(1,0,0),Z=new THREE.Vector3(0,0,1);let prev=null;
+  for(let i=0;i<=N;i++){const f=i/N*(S.length-1),k=Math.min(S.length-2,f|0),w=f-k,c=C.getPoint(i/N),t=C.getTangent(i/N).normalize();
+   let u=(prev||X).clone().addScaledVector(t,-t.dot(prev||X));if(u.lengthSq()<1e-4)u=Z.clone().addScaledVector(t,-t.z);u.normalize();prev=u;
+   const q=new THREE.Vector3().crossVectors(u,t).normalize(),rx=S[k].r[0]*(1-w)+S[k+1].r[0]*w,rz=S[k].r[1]*(1-w)+S[k+1].r[1]*w;
+   for(let j=0;j<M;j++){const an=j/M*Math.PI*2,P=c.clone().addScaledVector(u,Math.cos(an)*rx).addScaledVector(q,Math.sin(an)*rz);v.push(P.x,P.y,P.z);}}
+  for(let i=0;i<N;i++)for(let j=0;j<M;j++){const A=i*M+j,B=i*M+(j+1)%M;ix.push(A,A+M,B,B,A+M,B+M);}
+  for(const [i,flip] of [[0,false],[N,true]]){const c=C.getPoint(i/N),o=v.length/3;v.push(c.x,c.y,c.z);for(let j=0;j<M;j++){const A=i*M+j,B=i*M+(j+1)%M;flip?ix.push(o,B,A):ix.push(o,A,B);}}
+  const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.Float32BufferAttribute(v,3));g.setIndex(ix);g.computeVertexNormals();return g;}}
+ return new THREE.BoxGeometry(a[0]||.4,a[1]||.4,a[2]||.4);}
+function meshesOf(THREE,p,mat){const g=geoOf(THREE,p);return [p.pos,...p.copies].map(at=>{const me=new THREE.Mesh(g,mat());me.position.set(...at);me.rotation.set(...p.rot.map(v=>v*Math.PI/180));me.scale.set(...p.scale.map(v=>v||1));me.userData.p=p;return me;});}
+/* 설계 결과를 정면·옆·위에서 그려 AI가 눈으로 검수하게 한다 */
+function snapshot(THREE,P){
+ const R=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});R.setSize(400,400,false);
+ const sc=new THREE.Scene();sc.background=new THREE.Color(0x101418);const G=new THREE.Group();sc.add(G);
+ P.forEach(p=>meshesOf(THREE,p,()=>new THREE.MeshLambertMaterial({color:p.color,side:THREE.DoubleSide})).forEach(m=>G.add(m)));
+ sc.add(new THREE.AmbientLight(0xffffff,1));const L=new THREE.DirectionalLight(0xffffff,2);L.position.set(2,3,4);sc.add(L);
+ const bx=new THREE.Box3().setFromObject(G),c=bx.getCenter(new THREE.Vector3()),s=Math.max(...bx.getSize(new THREE.Vector3()).toArray(),.1)*.62;
+ const cam=new THREE.OrthographicCamera(-s,s,s,-s,.1,100),out=document.createElement("canvas");out.width=1200;out.height=400;const x=out.getContext("2d");
+ [["front",0,0,10],["side",10,0,0],["top",0,10,.001]].forEach(([n,a,b,d],i)=>{cam.position.set(c.x+a,c.y+b,c.z+d);cam.lookAt(c);R.render(sc,cam);x.drawImage(R.domElement,i*400,0);x.fillStyle="#fff";x.font="18px sans-serif";x.fillText(n,i*400+10,24);});
+ R.dispose();R.forceContextLoss();return out.toDataURL("image/jpeg",.85).split(",")[1];}
+async function design(THREE,topic,ctx,note){
+ let info="";try{info=await gx(`${ctx}"${topic}"의 실제 생김새를 웹에서 조사해라. (1) 전체 외형과 옆모습·앞모습의 윤곽, 가로:세로:깊이 비율 (2) 구성요소 8~18개와 각각의 입체 모양, 크기 비율, 위치 관계, 연결 지점, 개수 (3) 각 역할. 수치를 모르면 지어내지 말 것.`,{search:true});}catch{}
+ note("설계 중입니다.");
+ let m=pj(await gx(`${ctx}"${topic}"의 3D 모델 설계도를 JSON으로만 출력해라. 부품 8~30개. 먼저 전체 윤곽을 결정하는 큰 부품을 정확히 잡고, 그다음 작은 부품을 표면에 맞닿게 붙인다.\n${RULES}\n${SCHEMA}\n조사 내용:\n${info}`,{json:true,sys:"너는 정밀한 3D 모델 설계자다. 요청한 JSON만 출력한다."}));
+ let P=clean(m);if(P.length<2)throw new Error("부품 정보가 부족합니다.");
+ for(let i=0;i<2;i++){note(`그려 보고 다듬는 중입니다. ${i+1}/2`);
+  try{const m2=pj(await gx(`첨부 그림은 아래 "${topic}" 설계도를 정면, 옆, 위에서 그린 것이다. 실제 ${topic}과 비교해 엄격하게 검수해라: 한눈에 알아볼 수 있는가, 윤곽과 비율, 뜬 부품, 파묻혀 안 보이는 부품, 좌우 위치, 빠진 핵심 부품. 문제를 모두 고친 완성 JSON 전체만 출력해라.\n${RULES}\n${JSON.stringify(m)}`,{json:true,img:snapshot(THREE,P),sys:"너는 3D 모델 검수자다. JSON만 출력한다."}));
+   const P2=clean(m2);if(P2.length>=Math.max(2,P.length*.7)){m=m2;P=P2;}}catch{}}
+ return{title:String(m.title||topic),summary:String(m.summary||""),parts:P};}
+let HOLO=null;
 async function holo(topic){
  try{
-  say(topic+" 정보를 찾아서 3D로 만들겠습니다. 잠시만 기다려 주세요.");
-  let info="";try{info=await gx(`다음 대상의 실제 구조를 웹에서 조사해서, 핵심 구성요소 8~14개와 각 요소의 모양, 서로의 위치 관계(위, 아래, 옆), 역할을 정리해라. 대상: ${topic}`,{search:true});}catch{}
-  const raw=await gx(holoPrompt(topic,info),{json:true,sys:"너는 3D 모델 설계자다. 요청한 JSON만 출력한다."});
-  const pj=r=>{try{return JSON.parse(r.replace(/^```(?:json)?|```$/gm,"").trim());}catch{return JSON.parse(r.slice(r.indexOf("{"),r.lastIndexOf("}")+1));}};
-  let m=pj(raw);
-  try{say("설계했습니다. 모양을 다듬는 중입니다.");const r2=await gx(`아래는 "${topic}"의 3D 설계도 JSON이다. 실제 구조와 비교해 (1) 부품이 허공에 뜨거나 서로 어긋난 곳 (2) 비율이 실제와 크게 다른 곳 (3) 빠진 핵심 부품을 고쳐서, 같은 스키마의 완성된 JSON만 다시 출력해라. 축대칭 부품은 lathe(profile)로, 배관은 tube(path)로 바꿔 더 사실적으로 만들어라.\n${JSON.stringify(m)}`,{json:true,sys:"너는 3D 모델 검수자다. JSON만 출력한다."});const m2=pj(r2);if(m2&&Array.isArray(m2.parts)&&m2.parts.length>=2)m=m2;}catch{}
-  const n3=(a,d)=>{a=Array.isArray(a)?a.map(Number):[];return[0,1,2].map(i=>isFinite(a[i])?a[i]:d[i]);};
-  const P=(m.parts||[]).filter(p=>p&&p.name).slice(0,36).map(p=>({name:String(p.name),shape:["box","sphere","cylinder","cone","torus","capsule","lathe","tube"].includes(p.shape)?p.shape:"box",profile:Array.isArray(p.profile)?p.profile.map(q=>[Number(q&&q[0]),Number(q&&q[1])]).filter(q=>isFinite(q[0])&&isFinite(q[1])):[],path:Array.isArray(p.path)?p.path.map(q=>n3(q,[0,0,0])):[],pos:n3(p.pos,[0,0,0]),size:(Array.isArray(p.size)?p.size.map(Number):[]).map(v=>isFinite(v)&&v>0?v:.3),rot:n3(p.rot,[0,0,0]),color:/^#[0-9a-f]{6}$/i.test(p.color||"")?p.color:"#19d3e6",info:String(p.info||"")}));
-  if(P.length<2)throw new Error("부품 정보가 부족합니다.");
+  say(topic+" 정보를 찾아서 3D로 만들겠습니다. 정밀하게 만들어서 1~3분쯤 걸릴 수 있습니다.");
   const THREE=await import("three"),{OrbitControls}=await import("three/addons/controls/OrbitControls.js");
-  const title=String(m.title||topic);
+  const note=s=>show(topic+": "+s);
+  showModel(THREE,OrbitControls,[await design(THREE,topic,"",note)]);
+  say("완성했습니다. 부품을 누르면 그 부분만 집중해서 보여드려요.");
+ }catch(e){say("3D 모델을 만들지 못했습니다. "+(e&&e.message?e.message:""));}
+}
+function showModel(THREE,OrbitControls,stack,again){
+  const M=stack[stack.length-1],P=M.parts;
   const wrap=document.createElement("div");wrap.style.cssText="position:relative;width:100%;height:100%;min-height:340px;background:radial-gradient(circle at 50% 62%,#07384f 0%,#020a12 72%);overflow:hidden;touch-action:none";
-  const cv=document.createElement("canvas");cv.style.cssText="width:100%;height:100%;display:block";wrap.append(cv);
-  const sl=document.createElement("div");sl.style.cssText="position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(80,220,255,.07) 0 1px,transparent 1px 4px)";wrap.append(sl);
-  const top=document.createElement("div");top.style.cssText="position:absolute;left:12px;right:12px;top:10px;pointer-events:none;color:#9fefff;font-size:13px;line-height:1.45";top.textContent=String(m.summary||"")+"  ·  드래그: 회전  ·  두 손가락: 확대/축소  ·  부품을 터치하세요";wrap.append(top);
-  const panel=document.createElement("div");panel.style.cssText="position:absolute;left:10px;right:10px;bottom:10px;display:none;background:rgba(2,16,26,.94);border:1px solid #19d3e6;border-radius:12px;padding:12px 14px;color:#d8f6fa;font-size:14px;line-height:1.55;max-height:48%;overflow:auto";wrap.append(panel);
-  viewShow(title+" · 3D",wrap,null);
+  const cv=document.createElement("canvas");cv.style.cssText="width:100%;height:100%;display:block;touch-action:none";wrap.append(cv);
+  const el=(css,tx)=>{const d=document.createElement("div");d.style.cssText=css;if(tx)d.textContent=tx;return d;};
+  const mkb=(tx,f)=>{const b=document.createElement("button");b.textContent=tx;b.style.cssText="background:rgba(2,16,26,.9);border:1px solid #19d3e6;color:#19d3e6;border-radius:8px;padding:6px 12px;font-size:13px";b.onclick=f;return b;};
+  const top=el("position:absolute;left:80px;right:10px;top:8px;display:flex;flex-wrap:wrap;gap:6px;max-height:40%;overflow:auto");wrap.append(top);
+  const panel=el("position:absolute;left:10px;right:10px;bottom:10px;background:rgba(2,16,26,.94);border:1px solid #19d3e6;border-radius:12px;padding:10px 14px;color:#d8f6fa;font-size:14px;line-height:1.5;max-height:40%;overflow:auto");wrap.append(panel);
+  viewShow(stack.map(s=>s.title).join(" › ")+" · 3D",wrap,null);
   const R=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});R.setPixelRatio(Math.min(devicePixelRatio,2));
-  const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(45,1,.1,100);cam.position.set(0,.5,4.8);
-  const ctl=new OrbitControls(cam,cv);ctl.enableDamping=true;ctl.enablePan=false;ctl.minDistance=1.8;ctl.maxDistance=10;ctl.autoRotate=true;ctl.autoRotateSpeed=1.4;ctl.addEventListener("start",()=>{ctl.autoRotate=false});
+  const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(45,1,.05,100);cam.position.set(1.6,1,4.4);
+  const ctl=new OrbitControls(cam,cv);ctl.enableDamping=true;ctl.enablePan=false;ctl.minDistance=.6;ctl.maxDistance=10;ctl.autoRotate=true;ctl.autoRotateSpeed=1.2;ctl.addEventListener("start",()=>{ctl.autoRotate=false;goal=null});
   const fit=()=>{const w=wrap.clientWidth||300,h=wrap.clientHeight||300;R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();};new ResizeObserver(fit).observe(wrap);fit();
-  const G=new THREE.Group();scene.add(G);const meshes=[],cy=new THREE.Color(0x7fefff);
-  const geo=p=>{const a=p.size;switch(p.shape){case"sphere":return new THREE.SphereGeometry(a[0]||.3,24,16);case"cylinder":return new THREE.CylinderGeometry(a[0]??.2,a[1]??a[0]??.2,a[2]||.6,28);case"cone":return new THREE.ConeGeometry(a[0]||.3,a[1]||.6,28);case"torus":return new THREE.TorusGeometry(a[0]||.4,a[1]||.08,12,36);case"capsule":return new THREE.CapsuleGeometry(a[0]||.2,a[1]||.5,6,16);case"lathe":{const pts=(p.profile.length>=2?p.profile:[[.3,-.3],[.3,.3]]).map(q=>new THREE.Vector2(Math.max(.001,Math.abs(q[0])),q[1]));return new THREE.LatheGeometry(pts,40);}case"tube":{const pts=(p.path.length>=2?p.path:[[0,-.5,0],[0,.5,0]]).map(q=>new THREE.Vector3(q[0],q[1],q[2]));return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),48,a[0]||.05,10,false);}default:return new THREE.BoxGeometry(a[0]||.4,a[1]||.4,a[2]||.4);}};
-  P.forEach(p=>{const g=geo(p),c=new THREE.Color(p.color);
-   const me=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:c.clone().lerp(cy,.35),transparent:true,opacity:.16,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide}));
-   me.position.set(...p.pos);me.rotation.set(...p.rot.map(v=>v*Math.PI/180));me.userData.p=p;
-   const ed=new THREE.LineSegments(["lathe","tube","sphere","capsule"].includes(p.shape)?new THREE.WireframeGeometry(g):new THREE.EdgesGeometry(g,25),new THREE.LineBasicMaterial({color:c.clone().lerp(cy,.6),transparent:true,opacity:.9}));me.add(ed);me.userData.ed=ed;me.userData.ec=ed.material.color.clone();G.add(me);meshes.push(me);});
-  const bx=new THREE.Box3().setFromObject(G),sz=bx.getSize(new THREE.Vector3()),ct=bx.getCenter(new THREE.Vector3()),k=2.7/Math.max(sz.x,sz.y,sz.z,.01);
-  G.scale.setScalar(k);G.position.copy(ct.multiplyScalar(-k));const base=G.position.y;
-  const b2=new THREE.Box3().setFromObject(G),fy=b2.min.y-.2,rings=[];
-  [1.1,1.6,2.1].forEach(r=>{const rm=new THREE.Mesh(new THREE.RingGeometry(r-.012,r,80),new THREE.MeshBasicMaterial({color:0x4fe3ff,transparent:true,opacity:.5,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,depthWrite:false}));rm.rotation.x=-Math.PI/2;rm.position.y=fy;scene.add(rm);rings.push(rm);});
-  const pg=new THREE.BufferGeometry(),pa=new Float32Array(240*3);for(let i=0;i<240;i++){const r=1.3+Math.random()*1.8,a=Math.random()*6.283;pa[i*3]=Math.cos(a)*r;pa[i*3+1]=fy+Math.random()*3.2;pa[i*3+2]=Math.sin(a)*r;}
-  pg.setAttribute("position",new THREE.BufferAttribute(pa,3));scene.add(new THREE.Points(pg,new THREE.PointsMaterial({color:0x7fefff,size:.02,transparent:true,opacity:.55})));
-  let sel=null;
-  const pick=me=>{sel=me;meshes.forEach(x=>{const on=x===me;x.material.opacity=on?.5:.16;x.userData.ed.material.color.copy(on?new THREE.Color(0xffffff):x.userData.ec);});
-   if(!me){panel.style.display="none";return;}
-   const p=me.userData.p;panel.style.display="block";panel.innerHTML="";
-   const h=document.createElement("div");h.style.cssText="font-weight:700;color:#7fefff;margin-bottom:6px";h.textContent=p.name;
-   const t=document.createElement("div");t.textContent=p.info||"설명이 없습니다.";
-   const row=document.createElement("div");row.style.cssText="display:flex;gap:10px;margin-top:10px";
-   const mkb=(tx,f)=>{const b=document.createElement("button");b.textContent=tx;b.style.cssText="background:none;border:1px solid #19d3e6;color:#19d3e6;border-radius:8px;padding:6px 12px";b.onclick=f;return b;};
-   const more=mkb("더 자세히",async()=>{more.textContent="찾는 중…";more.disabled=true;try{t.textContent=await gx(`"${title}"의 "${p.name}"에 대해 구조, 작동 원리, 재료, 알려진 수치를 6~8문장으로 자세히 설명해라. 확실하지 않은 수치는 쓰지 않는다.`,{search:true});more.remove();}catch{more.textContent="실패, 다시 시도";more.disabled=false;}});
-   row.append(more,mkb("닫기",()=>pick(null)));panel.append(h,t,row);};
+  const G=new THREE.Group();scene.add(G);const meshes=[];
+  const skin=c=>new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,uniforms:{c:{value:new THREE.Color(c)},k:{value:.7}},
+   vertexShader:"varying vec3 n,v;void main(){vec4 p=modelViewMatrix*vec4(position,1.);n=normalize(normalMatrix*normal);v=-p.xyz;gl_Position=projectionMatrix*p;}",
+   fragmentShader:"uniform vec3 c;uniform float k;varying vec3 n,v;void main(){float f=1.-abs(dot(normalize(n),normalize(v)));gl_FragColor=vec4(c,k*(.08+.75*f*f));}"});
+  P.forEach(p=>meshesOf(THREE,p,()=>skin(p.color)).forEach(me=>{
+   const ed=new THREE.LineSegments(new THREE.EdgesGeometry(me.geometry,9),new THREE.LineBasicMaterial({color:p.color,transparent:true,opacity:.45,depthWrite:false}));me.add(ed);me.userData.ed=ed;G.add(me);meshes.push(me);}));
+  const bx=new THREE.Box3().setFromObject(G),sz=bx.getSize(new THREE.Vector3()),ct=bx.getCenter(new THREE.Vector3()),k=2.6/Math.max(sz.x,sz.y,sz.z,.01);
+  G.scale.setScalar(k);G.position.copy(ct.multiplyScalar(-k));G.updateMatrixWorld(true);
+  const ring=new THREE.Mesh(new THREE.RingGeometry(1.588,1.6,80),new THREE.MeshBasicMaterial({color:0x4fe3ff,transparent:true,opacity:.35,side:THREE.DoubleSide}));ring.rotation.x=-Math.PI/2;ring.position.y=-1.55;scene.add(ring);
+  let sel=null,goal=null,busy3=false;const chips=[];
+  const pick=p=>{sel=p;
+   meshes.forEach(x=>{const on=!p||x.userData.p===p;x.material.uniforms.k.value=!p?.7:on?1.4:.04;x.userData.ed.material.opacity=!p?.45:on?.95:.02;x.userData.ed.material.color.set(p&&on?"#ffffff":x.userData.p.color);});
+   chips.forEach(([q,b])=>{b.style.background=q===p?"#19d3e6":"rgba(2,16,26,.9)";b.style.color=q===p?"#021018":"#19d3e6";});
+   const box=new THREE.Box3();meshes.forEach(x=>{if(!p||x.userData.p===p)box.expandByObject(x);});
+   const c=p?box.getCenter(new THREE.Vector3()):new THREE.Vector3(),r=box.getSize(new THREE.Vector3()).length()/2;
+   const dir=cam.position.clone().sub(ctl.target).normalize();goal={t:c,p:c.clone().addScaledVector(dir,p?Math.max(.8,r*3.2/Math.min(1,cam.aspect)):4.8)};ctl.autoRotate=!p;
+   panel.innerHTML="";const row=el("display:flex;gap:8px;flex-wrap:wrap;margin-top:8px");
+   panel.append(el("font-weight:700;color:#7fefff;margin-bottom:4px",p?p.name:M.title));
+   const t=el("",p?p.info||"설명이 없습니다.":M.summary+" 부품이나 위의 이름을 누르면 집중해서 볼 수 있어요. AI가 만든 도식이라 실제 형태와 다를 수 있습니다.");panel.append(t);
+   if(p){
+    if(stack.length<3)row.append(mkb("🔍 세부 구조 보기",()=>drill()));
+    const more=mkb("더 자세히",async()=>{more.textContent="찾는 중…";more.disabled=true;try{t.textContent=await gx(`"${M.title}"의 "${p.name}"에 대해 구조, 작동 원리, 재료, 알려진 수치를 6~8문장으로 설명해라. 확실하지 않은 수치는 쓰지 않는다.`,{search:true});more.remove();}catch{more.textContent="실패, 다시 시도";more.disabled=false;}});
+    row.append(more,mkb("전체 보기",()=>pick(null)));}
+   if(stack.length>1)row.append(mkb("← 뒤로",()=>showModel(THREE,OrbitControls,stack.slice(0,-1),true)));
+   if(row.children.length)panel.append(row);};
+  const drill=async()=>{const p=sel;if(!p||busy3||stack.length>=3)return;busy3=true;
+   try{if(!p.child){say(p.name+"의 세부 구조를 만듭니다. 잠시만 기다려 주세요.");
+     const path=stack.map(s=>s.title).join(" > ");
+     p.child=await design(THREE,p.name,`대상은 "${path}"에 속한 "${p.name}"이다. 이것 하나를 확대해 내부와 하위 구성요소(벽, 막, 판막, 축, 날 등 실제로 있는 것)로 나눠라.\n`,s=>show(p.name+": "+s));p.child.title=p.name;}
+    if(wrap.isConnected){showModel(THREE,OrbitControls,[...stack,p.child]);say(p.name+" 세부 구조입니다.");}else say(p.name+" 세부 구조를 만들었습니다. 다시 열려면 3D를 새로 요청해 주세요.");
+   }catch(e){say("세부 구조를 만들지 못했습니다. "+(e&&e.message||""));}finally{busy3=false;}};
+  P.forEach(p=>{const b=mkb(p.name,()=>pick(p));b.style.padding="3px 9px";b.style.fontSize="12px";chips.push([p,b]);top.append(b);});
   const ray=new THREE.Raycaster(),mv=new THREE.Vector2(),ptr=new Set();let dn=null;
   cv.addEventListener("pointerdown",e=>{ptr.add(e.pointerId);dn=ptr.size>1?null:{x:e.clientX,y:e.clientY,t:Date.now()};});
   cv.addEventListener("pointerup",e=>{ptr.delete(e.pointerId);if(!dn)return;const d0=dn;dn=null;if(Math.hypot(e.clientX-d0.x,e.clientY-d0.y)>8||Date.now()-d0.t>500)return;
-   const r=cv.getBoundingClientRect();mv.set((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1);ray.setFromCamera(mv,cam);const hit=ray.intersectObjects(meshes,false)[0];pick(hit?hit.object:null);});
+   const r=cv.getBoundingClientRect();mv.set((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1);ray.setFromCamera(mv,cam);
+   const hits=ray.intersectObjects(meshes,false);const h=hits.find(h=>h.object.userData.p!==sel)||hits[0];pick(h?h.object.userData.p:null);});
   cv.addEventListener("pointercancel",e=>{ptr.delete(e.pointerId);dn=null;});
-  const clock=new THREE.Clock();
-  (function loop(){if(!wrap.isConnected){R.dispose();return}requestAnimationFrame(loop);const t=clock.getElapsedTime();ctl.update();
-   G.position.y=base+Math.sin(t*1.3)*.04;rings.forEach((r,i)=>r.material.opacity=.35+.25*Math.sin(t*2+i));
-   meshes.forEach(x=>{if(x!==sel)x.userData.ed.material.opacity=.78+.14*Math.sin(t*14+x.id);});
-   R.render(scene,cam);})();
-  say("완성했습니다. 부품을 터치하면 설명이 나와요.");
- }catch(e){say("3D 모델을 만들지 못했습니다. "+(e&&e.message?e.message:""));}
+  HOLO={wrap,parts:P,pick,drill,sel:()=>sel,back:()=>stack.length>1?showModel(THREE,OrbitControls,stack.slice(0,-1),true):pick(null)};
+  pick(null);goal=null;
+  (function loop(){if(!wrap.isConnected){ctl.dispose();R.dispose();R.forceContextLoss();return}requestAnimationFrame(loop);
+   if(goal){ctl.target.lerp(goal.t,.12);cam.position.lerp(goal.p,.12);if(cam.position.distanceTo(goal.p)<.01)goal=null;}
+   ctl.update();R.render(scene,cam);})();
 }
 let lastLinks=[],recOn=false,recT=0,recFail=0,PAGE=null;
 addEventListener("message",e=>{const d=e.data;try{if(d&&d.miyoe===1&&PROXY&&e.origin===new URL(PROXY).origin)PAGE=d;}catch{}});
@@ -407,6 +476,15 @@ async function handle(raw,voice){
  $("last").textContent="최근 입력/음성: "+raw;logs.push("USER: "+raw);sv();
  if(busy){show("이전 요청 처리 중입니다...");return;}busy=true;
  try{
+  if(/음소거|조용히\s*해/.test(t)){if(/해제|풀|꺼/.test(t)){setVol(.4);return say("음소거를 해제했습니다.");}setVol(0);show("음소거했습니다.");return;}
+  if(/(소리|볼륨|음량)/.test(t)&&!/마이크/.test(t)){const n=t.match(/\d+/);const v=n?+n[0]/100:/줄|작|낮/.test(t)?vol()-.2:/키|크게|올|높/.test(t)?vol()+.2:/꺼|끄/.test(t)?0:null;
+   if(v!==null){setVol(v);return say("음량 "+Math.round(vol()*100)+"입니다.");}vopen();return say("음량 설정을 열었습니다.");}
+  if(HOLO&&HOLO.wrap.isConnected){
+   if(/^(뒤로|이전)( ?가| ?가줘)?$/.test(t)){HOLO.back();return;}
+   if(/전체\s*(보기|보여)/.test(t)){HOLO.pick(null);return;}
+   if(HOLO.sel()&&/(세부|더\s*들어|안쪽|내부|확대)/.test(t)){HOLO.drill();return;}
+   const q=nz(t),p=[...HOLO.parts].sort((a,b)=>b.name.length-a.name.length).find(p=>{const n=nz(p.name.replace(/\(.*?\)/g,""));return n.length>1&&q.includes(n);});
+   if(p&&!/(3\s*d|3\s*디|홀로그램|모형|모델|검색|찾아|타이머|메모)/i.test(t)&&/(보여|눌러|선택|확대|집중|들어가)/.test(t)){HOLO.pick(p);return say(p.name+"입니다.");}}
   if(/기본\s*(목소리|음성)/.test(t)){vs.my=false;vsave();return say("기본 목소리로 전환합니다.");}
   if(/(목소리|음성).*(설정|바꿔|변경)/.test(t)){vopen();return say("목소리 설정 창을 열었습니다.");}
   if(/^(취소|그만|멈춰)$/.test(t)){clearTimeout(navT);return say("취소했습니다.");}
@@ -510,16 +588,19 @@ function openUrl(title,u,emb,direct){
  say(title+"은(는) 박스 안에 넣을 수 없어서 열기 버튼을 만들어 두었습니다.");}
 $("vc").onclick=viewClose;
 const vp=$("vp");
-function vsave(){localStorage.setItem("miyoe_vs",JSON.stringify(vs));$("vbadge").textContent="VOICE: "+(vs.my&&vs.vid?"MY VOICE":"BASIC");}
+function vsave(){localStorage.setItem("miyoe_vs",JSON.stringify(vs));$("vbadge").textContent="VOICE: "+(vs.my&&vs.vid?"MY VOICE":"BASIC");const m=vol()===0;au.muted=m;$("mute").textContent=m?"SOUND: OFF":"SOUND: "+Math.round(vol()*100);$("mute").classList.toggle("off",m);$("vvol").value=vol();$("vvolv").textContent=Math.round(vol()*100);}
 function vfill(){const sel=$("vsel");sel.innerHTML="";const pre=LANGS[lang].rec.slice(0,2);speechSynthesis.getVoices().filter(v=>v.lang.toLowerCase().startsWith(pre)).forEach(v=>{const o=document.createElement("option");o.value=o.textContent=v.name;if(v.name===vs.voice)o.selected=true;sel.append(o);});}
 function vopen(){vfill();$("vrate").value=vs.rate||1;$("vpitch").value=vs.pitch||1;$("vstat").textContent="";vp.style.display="flex";}
-vsave();
+vsave();au.volume=vol();
+let lastVol=vol()||0.6;
+$("mute").onclick=()=>{if(vol()){lastVol=vol();setVol(0)}else setVol(lastVol)};
+$("vvol").oninput=e=>setVol(+e.target.value);
 $("vbadge").onclick=vopen;$("vclose").onclick=()=>{vp.style.display="none";};
 $("vsel").onchange=e=>{vs.voice=e.target.value;vsave();};
 $("vrate").oninput=e=>{vs.rate=+e.target.value;vsave();};
 $("vpitch").oninput=e=>{vs.pitch=+e.target.value;vsave();};
 $("vtest").onclick=()=>speak_(lang==="ko"?"안녕하세요. 미여애입니다. 목소리 테스트 중입니다.":"Hello, this is a voice test.");
-$("vreset").onclick=()=>{vs={vid:vs.vid};vsave();vopen();$("vstat").textContent="기본 목소리로 되돌렸습니다.";};
+$("vreset").onclick=()=>{vs={vid:vs.vid,vol:vs.vol};vsave();vopen();$("vstat").textContent="기본 목소리로 되돌렸습니다.";};
 $("send").onclick=()=>{const v=$("cmd").value.trim();if(v){$("cmd").value="";handle(v);}};
 $("cmd").onkeydown=e=>{if(e.key==="Enter")$("send").click();};
 $("start").onclick=()=>{$("start").style.display="none";speechSynthesis.speak(new SpeechSynthesisUtterance(""));au.src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";au.play().catch(()=>{});say("미여애 시스템 가동. 무엇을 도와드릴까요?");micStart();};
