@@ -174,7 +174,9 @@ function sb_(t){if(!("speechSynthesis" in window))return;speechSynthesis.cancel(
  const v=speechSynthesis.getVoices().find(v=>vs.voice&&v.name===vs.voice)||speechSynthesis.getVoices().find(v=>v.lang.replace("_","-").startsWith(LANGS[lang].rec.slice(0,2)));if(v)u.voice=v;
  u.onstart=()=>{state("SPEAKING");if(rec)try{rec.stop()}catch{}};u.onend=u.onerror=()=>{mute=Date.now()+1200;state(micOn?"LISTENING":"STANDBY");setTimeout(kick,1300);};speechSynthesis.speak(u);}
 const vol=()=>vs.vol??0.6;
-function setVol(v){vs.vol=Math.round(Math.max(0,Math.min(1,v))*100)/100;au.volume=vs.vol;if(!vs.vol&&window.speechSynthesis)speechSynthesis.cancel();vsave();}
+const snd=()=>vs.snd??0.6;
+function setSnd(v){vs.snd=Math.round(Math.max(0,Math.min(1,v))*100)/100;au.volume=vs.snd;vsave();}
+function setVol(v){vs.vol=Math.round(Math.max(0,Math.min(1,v))*100)/100;if(!vs.vol&&window.speechSynthesis)speechSynthesis.cancel();vsave();}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* ---------- 작업 중 표시 ---------- */
@@ -265,7 +267,7 @@ function drawBadge(){const j=JOBS[0],L=[];$("state").textContent=j?`작업 중 $
  $("timers").textContent=L.join("\n");}
 function addTimer(at,lab){TM.push({at,lab});svT();drawBadge();}
 drawBadge();
-function beep(){try{const c=new(window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator(),g=c.createGain();o.connect(g);g.connect(c.destination);o.frequency.value=880;g.gain.value=.2*vol();o.start();setTimeout(()=>{o.stop();c.close()},700);}catch{}}
+function beep(){try{const c=new(window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator(),g=c.createGain();o.connect(g);g.connect(c.destination);o.frequency.value=880;g.gain.value=.2*snd();o.start();setTimeout(()=>{o.stop();c.close()},700);}catch{}}
 setInterval(()=>{drawBadge();const n=Date.now(),due=TM.filter(x=>x.at<=n);if(!due.length)return;TM=TM.filter(x=>x.at>n);svT();due.forEach(x=>{beep();try{navigator.vibrate&&navigator.vibrate([300,150,300])}catch{}say(x.lab?x.lab+" 시간입니다.":"설정한 시간이 되었습니다.")})},1000);
 const WX={0:"맑음",1:"대체로 맑음",2:"구름 조금",3:"흐림",45:"안개",48:"안개",51:"이슬비",53:"이슬비",55:"이슬비",61:"비",63:"비",65:"강한 비",71:"눈",73:"눈",75:"강한 눈",80:"소나기",81:"소나기",82:"강한 소나기",95:"뇌우",96:"뇌우",99:"뇌우"};
 async function weather(place,tom){
@@ -381,17 +383,17 @@ function showModel(THREE,OrbitControls,stack,again){
   const ctl=new OrbitControls(cam,cv);ctl.enableDamping=true;ctl.enablePan=false;ctl.minDistance=.6;ctl.maxDistance=10;ctl.autoRotate=true;ctl.autoRotateSpeed=1.2;ctl.addEventListener("start",()=>{ctl.autoRotate=false;goal=null});
   const fit=()=>{const w=wrap.clientWidth||300,h=wrap.clientHeight||300;R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();};new ResizeObserver(fit).observe(wrap);fit();
   const G=new THREE.Group();scene.add(G);const meshes=[];
-  const skin=c=>new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,uniforms:{c:{value:new THREE.Color(c)},k:{value:.7}},
+  const skin=c=>new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,uniforms:{c:{value:new THREE.Color(c)},k:{value:.7},b:{value:.08},w:{value:0}},
    vertexShader:"varying vec3 n,v;void main(){vec4 p=modelViewMatrix*vec4(position,1.);n=normalize(normalMatrix*normal);v=-p.xyz;gl_Position=projectionMatrix*p;}",
-   fragmentShader:"uniform vec3 c;uniform float k;varying vec3 n,v;void main(){float f=1.-abs(dot(normalize(n),normalize(v)));gl_FragColor=vec4(c,k*(.08+.75*f*f));}"});
+   fragmentShader:"uniform vec3 c;uniform float k,b,w;varying vec3 n,v;void main(){float f=1.-abs(dot(normalize(n),normalize(v)));gl_FragColor=vec4(mix(c,vec3(1.),w),k*(b+.75*f*f));}"});
   P.forEach(p=>meshesOf(THREE,p,()=>skin(p.color)).forEach(me=>{
-   const ed=new THREE.LineSegments(new THREE.EdgesGeometry(me.geometry,9),new THREE.LineBasicMaterial({color:p.color,transparent:true,opacity:.45,depthWrite:false}));me.add(ed);me.userData.ed=ed;G.add(me);meshes.push(me);}));
+   const ed=new THREE.LineSegments(new THREE.EdgesGeometry(me.geometry,9),new THREE.LineBasicMaterial({color:p.color,transparent:true,opacity:.45,depthWrite:false}));me.add(ed);me.userData.ed=ed;me.onBeforeRender=()=>{const on=sel===me.userData.p;me.material.uniforms.b.value=on?.55+.25*Math.sin(Date.now()/220):.08;me.material.uniforms.w.value=on?.35:0;};G.add(me);meshes.push(me);}));
   const bx=new THREE.Box3().setFromObject(G),sz=bx.getSize(new THREE.Vector3()),ct=bx.getCenter(new THREE.Vector3()),k=2.6/Math.max(sz.x,sz.y,sz.z,.01);
   G.scale.setScalar(k);G.position.copy(ct.multiplyScalar(-k));G.updateMatrixWorld(true);
   const ring=new THREE.Mesh(new THREE.RingGeometry(1.588,1.6,80),new THREE.MeshBasicMaterial({color:0x4fe3ff,transparent:true,opacity:.35,side:THREE.DoubleSide}));ring.rotation.x=-Math.PI/2;ring.position.y=-1.55;scene.add(ring);
   let sel=null,goal=null,busy3=false;const chips=[];
   const pick=p=>{sel=p;
-   meshes.forEach(x=>{const on=!p||x.userData.p===p;x.material.uniforms.k.value=!p?.7:on?1.4:.04;x.userData.ed.material.opacity=!p?.45:on?.95:.02;x.userData.ed.material.color.set(p&&on?"#ffffff":x.userData.p.color);});
+   meshes.forEach(x=>{const on=!p||x.userData.p===p;x.material.uniforms.k.value=!p?.7:on?1.2:.035;x.userData.ed.material.opacity=!p?.45:on?.95:.02;x.userData.ed.material.color.set(p&&on?"#ffffff":x.userData.p.color);});
    chips.forEach(([q,b])=>{b.style.background=q===p?"#19d3e6":"rgba(2,16,26,.9)";b.style.color=q===p?"#021018":"#19d3e6";});
    const box=new THREE.Box3();meshes.forEach(x=>{if(!p||x.userData.p===p)box.expandByObject(x);});
    const c=p?box.getCenter(new THREE.Vector3()):new THREE.Vector3(),r=box.getSize(new THREE.Vector3()).length()/2;
@@ -416,7 +418,7 @@ function showModel(THREE,OrbitControls,stack,again){
   cv.addEventListener("pointerdown",e=>{ptr.add(e.pointerId);dn=ptr.size>1?null:{x:e.clientX,y:e.clientY,t:Date.now()};});
   cv.addEventListener("pointerup",e=>{ptr.delete(e.pointerId);if(!dn)return;const d0=dn;dn=null;if(Math.hypot(e.clientX-d0.x,e.clientY-d0.y)>8||Date.now()-d0.t>500)return;
    const r=cv.getBoundingClientRect();mv.set((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1);ray.setFromCamera(mv,cam);
-   const hits=ray.intersectObjects(meshes,false);const h=hits.find(h=>h.object.userData.p!==sel)||hits[0];pick(h?h.object.userData.p:null);});
+   const hits=ray.intersectObjects(meshes,false);const U=[...new Set(hits.map(h=>h.object.userData.p))];pick(U.length?U[(U.indexOf(sel)+1)%U.length]:null);});
   cv.addEventListener("pointercancel",e=>{ptr.delete(e.pointerId);dn=null;});
   HOLO={wrap,parts:P,pick,drill,sel:()=>sel,back:()=>stack.length>1?showModel(THREE,OrbitControls,stack.slice(0,-1),true):pick(null)};
   pick(null);goal=null;
@@ -507,9 +509,15 @@ async function handle(raw,voice){
  $("last").textContent="최근 입력/음성: "+raw;logs.push("USER: "+raw);sv();
  if(busy){show("이전 요청 처리 중입니다...");return;}busy=true;
  try{
-  if(/음소거|조용히\s*해/.test(t)){if(/해제|풀|꺼/.test(t)){setVol(.4);return say("음소거를 해제했습니다.");}setVol(0);show("음소거했습니다.");return;}
-  if(/(소리|볼륨|음량)/.test(t)&&!/마이크/.test(t)){const n=t.match(/\d+/);const v=n?+n[0]/100:/줄|작|낮/.test(t)?vol()-.2:/키|크게|올|높/.test(t)?vol()+.2:/꺼|끄/.test(t)?0:null;
-   if(v!==null){setVol(v);return say("음량 "+Math.round(vol()*100)+"입니다.");}vopen();return say("음량 설정을 열었습니다.");}
+  { // 음성(목소리)과 소리(음악·알림) 따로 조절
+  const voice=/음성|목소리/.test(t),sound=/(?<!목)소리|음악|노래/.test(t),move=/줄|작게|낮|키워|크게|올려|높/.test(t);
+  if(/음소거|조용히\s*해/.test(t)){const off=/해제|풀|꺼/.test(t),v=off?.4:0;if(voice||!sound)setVol(v);if(sound||!voice)setSnd(v);
+   const m=(voice?"음성 ":sound?"소리 ":"")+(off?"음소거를 해제했습니다.":"음소거했습니다.");return off?say(m):show(m);}
+  if((/볼륨|음량|(?<!목)소리/.test(t)||(voice&&(move||/꺼|끄/.test(t))))&&!/마이크/.test(t)){const n=t.match(/\d+/),cur=voice?vol():snd();
+   const v=n?+n[0]/100:/줄|작|낮/.test(t)?cur-.2:/키|크게|올|높/.test(t)?cur+.2:/꺼|끄/.test(t)?0:null;
+   if(v!==null){(voice?setVol:setSnd)(v);return say((voice?"음성":"소리")+" 음량 "+Math.round((voice?vol():snd())*100)+"입니다.");}
+   vopen();return say("음성 설정을 열었습니다.");}
+ }
   if(HOLO&&HOLO.wrap.isConnected){
    if(/^(뒤로|이전)( ?가| ?가줘)?$/.test(t)){HOLO.back();return;}
    if(/전체\s*(보기|보여)/.test(t)){HOLO.pick(null);return;}
@@ -619,17 +627,17 @@ function openUrl(title,u,emb,direct){
  say(title+"은(는) 박스 안에 넣을 수 없어서 열기 버튼을 만들어 두었습니다.");}
 $("vc").onclick=viewClose;
 const vp=$("vp");
-function vsave(){localStorage.setItem("miyoe_vs",JSON.stringify(vs));$("vbadge").textContent="VOICE: "+(vs.my&&vs.vid?"MY VOICE":"BASIC");const m=vol()===0;au.muted=m;$("vvol").value=vol();$("vvolv").textContent=Math.round(vol()*100);}
+function vsave(){localStorage.setItem("miyoe_vs",JSON.stringify(vs));$("vbadge").textContent="VOICE: "+(vs.my&&vs.vid?"MY VOICE":"BASIC");au.muted=snd()===0;$("vvol").value=vol();$("vvolv").textContent=Math.round(vol()*100);}
 function vfill(){const sel=$("vsel");sel.innerHTML="";const pre=LANGS[lang].rec.slice(0,2);speechSynthesis.getVoices().filter(v=>v.lang.toLowerCase().startsWith(pre)).forEach(v=>{const o=document.createElement("option");o.value=o.textContent=v.name;if(v.name===vs.voice)o.selected=true;sel.append(o);});}
 function vopen(){vfill();$("vrate").value=vs.rate||1;$("vpitch").value=vs.pitch||1;$("vstat").textContent="";vp.style.display="flex";}
-vsave();au.volume=vol();
+vsave();au.volume=snd();
 $("vvol").oninput=e=>setVol(+e.target.value);
 $("vbadge").onclick=vopen;$("vclose").onclick=()=>{vp.style.display="none";};
 $("vsel").onchange=e=>{vs.voice=e.target.value;vsave();};
 $("vrate").oninput=e=>{vs.rate=+e.target.value;vsave();};
 $("vpitch").oninput=e=>{vs.pitch=+e.target.value;vsave();};
 $("vtest").onclick=()=>speak_(lang==="ko"?"안녕하세요. 미여애입니다. 목소리 테스트 중입니다.":"Hello, this is a voice test.");
-$("vreset").onclick=()=>{vs={vid:vs.vid,vol:vs.vol};vsave();vopen();$("vstat").textContent="기본 목소리로 되돌렸습니다.";};
+$("vreset").onclick=()=>{vs={vid:vs.vid,vol:vs.vol,snd:vs.snd};vsave();vopen();$("vstat").textContent="기본 목소리로 되돌렸습니다.";};
 $("send").onclick=()=>{const v=$("cmd").value.trim();if(v){$("cmd").value="";handle(v);}};
 $("cmd").onkeydown=e=>{if(e.key==="Enter")$("send").click();};
 $("start").onclick=()=>{document.body.classList.add("started");$("start").style.display="none";speechSynthesis.speak(new SpeechSynthesisUtterance(""));au.src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";au.play().catch(()=>{});say("미여애 시스템 가동. 무엇을 도와드릴까요?");micStart();};
