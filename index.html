@@ -57,6 +57,7 @@ body.working #state{border-color:#ffd166;color:#ffd166;font-weight:700;animation
 @keyframes blink{50%{box-shadow:0 0 14px #ffd166}}
 body.working #orb:before{border-color:#ffd166;animation-duration:2s}
 body.working #orb i{animation:pulse 1.2s ease-in-out infinite;border-color:#ffd166}
+body:not(.started) #out,body:not(.started) #bar{display:none}
 #last{color:#4aa6b4;font-size:14px}
 #links a{color:var(--c);margin-right:12px}
 #bar{display:flex;gap:10px}
@@ -442,6 +443,9 @@ const idbDo=async(m,k,v)=>{const db=await idb;if(!db)return null;
   else{q.onsuccess=()=>{const x=q.result;r(m==="get"&&x&&x.buf?new Blob([x.buf],{type:x.type}):x)};q.onerror=()=>r(null);}}catch{r(null)}});};
 let FL=[],curSong="";const musicOn=()=>!!curSong&&!au.paused&&!au.ended;const isAud=n=>/\.(mp3|m4a|wav|flac|aac|ogg|opus)$/i.test(n);
 idbDo("all").then(r=>FL=r||[]);au.onended=()=>songStep(1);
+const audioMode=t=>{try{if(navigator.audioSession)navigator.audioSession.type=t}catch{}};
+au.onplay=()=>{if(!curSong)return;if(rec)try{rec.abort()}catch{}audioMode("playback");};
+au.onpause=()=>{if(!curSong)return;audioMode("auto");setTimeout(()=>kick(),600);};
 async function addFiles(fs){let ok=0;for(const f of fs){try{if(await idbDo("put",f.name,f))ok++}catch{}}FL=await idbDo("all")||[];fileCard();say(ok?ok+"개 파일을 저장했습니다.":"파일을 저장하지 못했습니다. 저장 공간이나 브라우저 설정을 확인해 주세요.");}
 addEventListener("dragover",e=>e.preventDefault());
 addEventListener("drop",e=>{e.preventDefault();const f=[...((e.dataTransfer&&e.dataTransfer.files)||[])];if(f.length)addFiles(f);});
@@ -628,7 +632,7 @@ $("vtest").onclick=()=>speak_(lang==="ko"?"안녕하세요. 미여애입니다. 
 $("vreset").onclick=()=>{vs={vid:vs.vid,vol:vs.vol};vsave();vopen();$("vstat").textContent="기본 목소리로 되돌렸습니다.";};
 $("send").onclick=()=>{const v=$("cmd").value.trim();if(v){$("cmd").value="";handle(v);}};
 $("cmd").onkeydown=e=>{if(e.key==="Enter")$("send").click();};
-$("start").onclick=()=>{$("start").style.display="none";speechSynthesis.speak(new SpeechSynthesisUtterance(""));au.src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";au.play().catch(()=>{});say("미여애 시스템 가동. 무엇을 도와드릴까요?");micStart();};
+$("start").onclick=()=>{document.body.classList.add("started");$("start").style.display="none";speechSynthesis.speak(new SpeechSynthesisUtterance(""));au.src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";au.play().catch(()=>{});say("미여애 시스템 가동. 무엇을 도와드릴까요?");micStart();};
 </script>
 </body>
 </html>
