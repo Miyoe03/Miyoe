@@ -428,7 +428,7 @@ async function handle(raw,voice){
   if(PAGE&&PAGE.links.length&&/(들어가|열어|눌러|보여)/.test(t)&&/(번째|결과|아무거나|아무|링크)/.test(t)){
    const o={첫:0,두:1,세:2,네:3,다섯:4,여섯:5},n=t.match(/(\d+)\s*번째/),w=t.match(/(첫|두|세|네|다섯|여섯)\s*번째/),Ls=PAGE.links.filter((l,i,a)=>l.t.length>5&&a.findIndex(x=>x.h===l.h)===i);
    const i=n?n[1]-1:w?o[w[1]]:Math.random()*Ls.length|0,L=Ls[i]||Ls[0];return openUrl(L.t,L.h,false);}
-  {const h3=/(3\s*d|3\s*디|삼디|홀로그램|입체)/i;if(h3.test(t)&&/(보여|띄워|만들|구상|그려|보고|보자)/.test(t)){
+  {const h3=/(3\s*d|3\s*디|삼디|홀로그램|입체|모형|모델)/i;if(h3.test(t)&&/(보여|띄워|만들|구상|그려|보고|보자)/.test(t)){
    const topic=t.replace(h3," ").replace(/(으로|로)(?=\s|$)/g," ").replace(/(구상해서|구상해|구상|만들어줘|만들어서|만들어|보여줘|보여|띄워줘|띄워|그려줘|그려|해줘)/g," ").replace(/(에\s*관한|에\s*대한|관한|대한|정보를|정보|찾아서|찾고|찾아|하고|해서|그리고|좀)/g," ").replace(/\s+/g," ").trim();
    if(topic.length>=2)return holo(topic);}}
   {const m1=t.match(/(네이버|다음|구글|덕덕고|빙|유튜브|깃허브|위키)(?:에서|에|으로)?\s+(.+?)\s*(?:을|를)?\s*(?:검색|찾아|서치)/),m2=t.match(/^(.+?)\s*(?:을|를)?\s*(네이버|다음|구글|덕덕고|빙|유튜브|깃허브|위키)(?:에서|에)\s*(?:검색|찾아)/);
@@ -501,6 +501,7 @@ function viewShow(title,node,url,mini){const w=$("vw");$("vt").textContent=title
 function viewClose(){clearTimeout(navT);PAGE=null;$("vw").style.display="none";$("vb").innerHTML="";$("stage").classList.remove("view");}
 function cardNode(text,links){const d=document.createElement("div");d.className="card";d.textContent=text;(links||[]).forEach(l=>{const a=document.createElement("a");a.href=l.u;a.target="_blank";a.rel="noopener";a.textContent="↗ "+l.t;a.style.cssText="display:block;color:var(--c);margin-top:8px";d.append(a);});return d;}
 function openUrl(title,u,emb,direct){
+ if(/^https?:\/\/([^\/]*\.)?(google|youtube)\.com/i.test(u))direct=true;
  if(!emb&&PROXY&&!direct){const f=document.createElement("iframe");f.src=PROXY+(PROXY.includes("?")?"&":"?")+"k="+PKEY+"&u="+encodeURIComponent(u);f.allow="fullscreen";viewShow(title,f,u);return say(title+" 화면을 띄웁니다.");}
  if(emb){const f=document.createElement("iframe");f.src=u;f.allow="fullscreen";viewShow(title,f,u);return say(title+" 화면을 띄웁니다.");}
  const w=window.open(u,"_blank");
