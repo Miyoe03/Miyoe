@@ -184,10 +184,12 @@ function setVol(v){vs.vol=Math.round(Math.max(0,Math.min(1,v))*100)/100;if(!vs.v
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* ---------- 작업 중 표시 ---------- */
-const JOBS=[];let jobT=0;
+const JOBS=[];let jobT=0,STOP=0;
+function stopAll(){STOP++;JOBS.length=0;clearInterval(jobT);jobT=0;busy=false;drawWork();}
 function drawWork(){document.body.classList.toggle("working",!!JOBS.length);drawBadge();}
 async function work(label,fn){const j={label,t:Date.now()};JOBS.push(j);drawWork();if(!jobT)jobT=setInterval(drawWork,500);
- try{return await fn();}finally{JOBS.splice(JOBS.indexOf(j),1);drawWork();if(!JOBS.length){clearInterval(jobT);jobT=0;}}}
+ const g=STOP,hold=()=>new Promise(()=>{});
+ try{const r=await fn();return g===STOP?r:await hold();}catch(e){if(g!==STOP)await hold();throw e;}finally{const i=JOBS.indexOf(j);if(i>=0)JOBS.splice(i,1);drawWork();if(!JOBS.length){clearInterval(jobT);jobT=0;}}}
 
 /* ---------- Gemini ---------- */
 const gemini=(...a)=>work("답변",()=>gemini0(...a));
@@ -364,8 +366,9 @@ async function design(THREE,topic,ctx,note){
    const P2=clean(m2);if(P2.length>=Math.max(2,P.length*.7)){m=m2;P=P2;}}catch{}}
  return{title:String(m.title||topic),summary:String(m.summary||""),parts:P};}
 let HOLO=null;
-const holo=topic=>work(topic+" 3D 만들기",()=>holo0(topic));
+const holo=topic=>work("3D 만들기",()=>holo0(topic));
 async function holo0(topic){
+ try{const n=(await gx(`다음은 3D 모형을 보여 달라는 말에서 뽑은 문구다. 음성 인식 오타가 있을 수 있다(예: "장가"는 "장기"). 보여 줄 대상의 정확한 이름만 한 줄로 답해라. 예: "아니 사람 장가인 위를 달라구" -> 사람의 위\n문구: "${topic}"`)).trim().replace(/^["']|["'.]$/g,"");if(n&&n.length<=30&&!n.includes("\n"))topic=n;}catch{}
  try{
   say(topic+" 정보를 찾아서 3D로 만들겠습니다. 정밀하게 만들어서 1~3분쯤 걸릴 수 있습니다.");
   const THREE=await import("three"),{OrbitControls}=await import("three/addons/controls/OrbitControls.js");
@@ -412,7 +415,7 @@ function showModel(THREE,OrbitControls,stack,again){
     row.append(more,mkb("전체 보기",()=>pick(null)));}
    if(stack.length>1)row.append(mkb("← 뒤로",()=>showModel(THREE,OrbitControls,stack.slice(0,-1),true)));
    if(row.children.length)panel.insertBefore(row,t);panel.scrollTop=0;};
-  const drill=async()=>{const p=sel;if(!p||busy3||stack.length>=3)return;busy3=true;
+  const drill=async()=>{const p=sel;if(!p||busy3===STOP+1||stack.length>=3)return;busy3=STOP+1;
    try{if(!p.child){say(p.name+"의 세부 구조를 만듭니다. 잠시만 기다려 주세요.");
      const path=stack.map(s=>s.title).join(" > ");
      p.child=await work(p.name+" 세부 구조",()=>design(THREE,p.name,`대상은 "${path}"에 속한 "${p.name}"이다. 이것 하나를 확대해 내부와 하위 구성요소(벽, 막, 판막, 축, 날 등 실제로 있는 것)로 나눠라.\n`,s=>show(p.name+": "+s)));p.child.title=p.name;}
@@ -512,6 +515,7 @@ async function handle(raw,voice){
  t=t.replace(/^(어+|음+|저기|그|야|자|좀)[,.\s]+/,"").trim();
  if(!t){say(lang==="ko"?"네, 말씀하세요.":"Yes?");return;}
  $("last").textContent="최근 입력/음성: "+raw;logs.push("USER: "+raw);sv();
+ if(JOBS.length&&/^(아니\s*)?(작업\s*)?(취소|그만|멈춰|중지|스톱)(해|해줘|줘|라)?[.!~]*$/.test(t)){stopAll();return say("작업을 멈췄습니다.");}
  if(busy){show("이전 요청 처리 중입니다...");return;}busy=true;
  try{
   { // 음성(목소리)과 소리(음악·알림) 따로 조절
