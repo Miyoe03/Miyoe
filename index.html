@@ -353,13 +353,14 @@ function snapshot(THREE,P){
  const cam=new THREE.OrthographicCamera(-s,s,s,-s,.1,100),out=document.createElement("canvas");out.width=1200;out.height=400;const x=out.getContext("2d");
  [["front",0,0,10],["side",10,0,0],["top",0,10,.001]].forEach(([n,a,b,d],i)=>{cam.position.set(c.x+a,c.y+b,c.z+d);cam.lookAt(c);R.render(sc,cam);x.drawImage(R.domElement,i*400,0);x.fillStyle="#fff";x.font="18px sans-serif";x.fillText(n,i*400+10,24);});
  R.dispose();R.forceContextLoss();return out.toDataURL("image/jpeg",.85).split(",")[1];}
+const LOOK="알아보기 규칙: (1) 그 물건을 그 물건으로 알아보게 하는 핵심 부품은 크고 또렷하게, 밝은 색으로 만든다(예: 도르래의 홈 파인 바퀴). (2) 쓰임새를 알려주는 것이 있으면 함께 그린다(예: 도르래에 걸린 줄과 매달린 짐, 컵 속 액체). (3) 덮개나 측면판은 핵심 부품을 가리지 않게 얇게 만든다. (4) 검정이나 짙은 색은 화면에서 안 보이므로 쓰지 않는다.";
 async function design(THREE,topic,ctx,note){
  let info="";try{info=await gx(`${ctx}"${topic}"의 실제 생김새를 웹에서 조사해라. (1) 전체 외형과 옆모습·앞모습의 윤곽, 가로:세로:깊이 비율 (2) 구성요소 8~18개와 각각의 입체 모양, 크기 비율, 위치 관계, 연결 지점, 개수 (3) 각 역할. 수치를 모르면 지어내지 말 것.`,{search:true});}catch{}
  note("설계 중입니다.");
- let m=pj(await gx(`${ctx}"${topic}"의 3D 모델 설계도를 JSON으로만 출력해라. 부품 8~30개. 먼저 전체 윤곽을 결정하는 큰 부품을 정확히 잡고, 그다음 작은 부품을 표면에 맞닿게 붙인다.\n${RULES}\n${SCHEMA}\n조사 내용:\n${info}`,{json:true,sys:"너는 정밀한 3D 모델 설계자다. 요청한 JSON만 출력한다."}));
+ let m=pj(await gx(`${ctx}"${topic}"의 3D 모델 설계도를 JSON으로만 출력해라. 부품 8~30개. 먼저 전체 윤곽을 결정하는 큰 부품을 정확히 잡고, 그다음 작은 부품을 표면에 맞닿게 붙인다.\n${RULES}\n${LOOK}\n${SCHEMA}\n조사 내용:\n${info}`,{json:true,sys:"너는 정밀한 3D 모델 설계자다. 요청한 JSON만 출력한다."}));
  let P=clean(m);if(P.length<2)throw new Error("부품 정보가 부족합니다.");
  for(let i=0;i<2;i++){note(`그려 보고 다듬는 중입니다. ${i+1}/2`);
-  try{const m2=pj(await gx(`첨부 그림은 아래 "${topic}" 설계도를 정면, 옆, 위에서 그린 것이다. 실제 ${topic}과 비교해 엄격하게 검수해라: 한눈에 알아볼 수 있는가, 윤곽과 비율, 뜬 부품, 파묻혀 안 보이는 부품, 좌우 위치, 빠진 핵심 부품. 문제를 모두 고친 완성 JSON 전체만 출력해라.\n${RULES}\n${JSON.stringify(m)}`,{json:true,img:snapshot(THREE,P),sys:"너는 3D 모델 검수자다. JSON만 출력한다."}));
+  try{const m2=pj(await gx(`첨부 그림은 아래 "${topic}" 설계도를 정면, 옆, 위에서 그린 것이다. 실제 ${topic}과 비교해 엄격하게 검수해라: 한눈에 알아볼 수 있는가, 윤곽과 비율, 뜬 부품, 파묻혀 안 보이는 부품, 좌우 위치, 빠진 핵심 부품. 문제를 모두 고친 완성 JSON 전체만 출력해라.\n${RULES}\n${LOOK}\n${JSON.stringify(m)}`,{json:true,img:snapshot(THREE,P),sys:"너는 3D 모델 검수자다. JSON만 출력한다."}));
    const P2=clean(m2);if(P2.length>=Math.max(2,P.length*.7)){m=m2;P=P2;}}catch{}}
  return{title:String(m.title||topic),summary:String(m.summary||""),parts:P};}
 let HOLO=null;
@@ -387,11 +388,11 @@ function showModel(THREE,OrbitControls,stack,again){
   const ctl=new OrbitControls(cam,cv);ctl.enableDamping=true;ctl.enablePan=false;ctl.minDistance=.6;ctl.maxDistance=10;ctl.autoRotate=true;ctl.autoRotateSpeed=1.2;ctl.addEventListener("start",()=>{ctl.autoRotate=false;goal=null});
   const fit=()=>{const w=cv.clientWidth||300,h=cv.clientHeight||300;R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();};new ResizeObserver(fit).observe(cv);fit();
   const G=new THREE.Group();scene.add(G);const meshes=[];
-  const skin=c=>new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,uniforms:{c:{value:new THREE.Color(c)},k:{value:.7},b:{value:.08},w:{value:0}},
+  const skin=c=>new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,uniforms:{c:{value:(()=>{const x=new THREE.Color(c),h={};x.getHSL(h);return h.l<.45?x.setHSL(h.h,h.s,.45):x;})()},k:{value:.7},b:{value:.08},w:{value:0}},
    vertexShader:"varying vec3 n,v;void main(){vec4 p=modelViewMatrix*vec4(position,1.);n=normalize(normalMatrix*normal);v=-p.xyz;gl_Position=projectionMatrix*p;}",
    fragmentShader:"uniform vec3 c;uniform float k,b,w;varying vec3 n,v;void main(){float f=1.-abs(dot(normalize(n),normalize(v)));gl_FragColor=vec4(mix(c,vec3(1.),w),k*(b+.75*f*f));}"});
   P.forEach(p=>meshesOf(THREE,p,()=>skin(p.color)).forEach(me=>{
-   const ed=new THREE.LineSegments(new THREE.EdgesGeometry(me.geometry,9),new THREE.LineBasicMaterial({color:p.color,transparent:true,opacity:.45,depthWrite:false}));me.add(ed);me.userData.ed=ed;me.onBeforeRender=()=>{const on=sel===me.userData.p;me.material.uniforms.b.value=on?.55+.25*Math.sin(Date.now()/220):.08;me.material.uniforms.w.value=on?.35:0;};G.add(me);meshes.push(me);}));
+   const ed=new THREE.LineSegments(new THREE.EdgesGeometry(me.geometry,9),new THREE.LineBasicMaterial({color:p.color,transparent:true,opacity:.45,depthWrite:false}));me.add(ed);me.userData.ed=ed;me.onBeforeRender=()=>{const on=sel===me.userData.p;me.material.uniforms.b.value=on?.35+.15*Math.sin(Date.now()/220):.08;me.material.uniforms.w.value=on?.15:0;};G.add(me);meshes.push(me);}));
   const bx=new THREE.Box3().setFromObject(G),sz=bx.getSize(new THREE.Vector3()),ct=bx.getCenter(new THREE.Vector3()),k=2.6/Math.max(sz.x,sz.y,sz.z,.01);
   G.scale.setScalar(k);G.position.copy(ct.multiplyScalar(-k));G.updateMatrixWorld(true);
   const ring=new THREE.Mesh(new THREE.RingGeometry(1.588,1.6,80),new THREE.MeshBasicMaterial({color:0x4fe3ff,transparent:true,opacity:.35,side:THREE.DoubleSide}));ring.rotation.x=-Math.PI/2;ring.position.y=-1.55;scene.add(ring);
