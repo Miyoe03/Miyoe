@@ -33,6 +33,7 @@ body:not(.camon) #camsw{display:none}
 #vw.mini #vh{padding-left:14px}
 #vh a{color:var(--c);margin-right:12px;font-size:13px}
 #vc{background:#06344a;border:1px solid var(--c);color:#d8f6fa;border-radius:8px;padding:5px 12px}
+#stage:has(.holo){height:80vh}
 #vb{flex:1;overflow:auto;position:relative}
 #vb iframe{width:100%;height:100%;min-height:300px;border:0;background:#fff}
 #vb .card{padding:18px;font-size:17px;line-height:1.65;white-space:pre-wrap}
@@ -371,17 +372,17 @@ async function holo0(topic){
 }
 function showModel(THREE,OrbitControls,stack,again){
   const M=stack[stack.length-1],P=M.parts;
-  const wrap=document.createElement("div");wrap.style.cssText="position:relative;width:100%;height:100%;min-height:340px;background:radial-gradient(circle at 50% 62%,#07384f 0%,#020a12 72%);overflow:hidden;touch-action:none";
-  const cv=document.createElement("canvas");cv.style.cssText="width:100%;height:100%;display:block;touch-action:none";wrap.append(cv);
+  const wrap=document.createElement("div");wrap.className="holo";wrap.style.cssText="position:relative;display:flex;flex-direction:column;width:100%;height:100%;min-height:340px;background:radial-gradient(circle at 50% 62%,#07384f 0%,#020a12 72%);overflow:hidden;touch-action:none";
+  const cv=document.createElement("canvas");cv.style.cssText="width:100%;flex:1;height:0;min-height:0;display:block;touch-action:none";wrap.append(cv);
   const el=(css,tx)=>{const d=document.createElement("div");d.style.cssText=css;if(tx)d.textContent=tx;return d;};
   const mkb=(tx,f)=>{const b=document.createElement("button");b.textContent=tx;b.style.cssText="background:rgba(2,16,26,.9);border:1px solid #19d3e6;color:#19d3e6;border-radius:8px;padding:6px 12px;font-size:13px";b.onclick=f;return b;};
-  const top=el("position:absolute;left:80px;right:10px;top:8px;display:flex;flex-wrap:wrap;gap:6px;max-height:40%;overflow:auto");wrap.append(top);
-  const panel=el("position:absolute;left:10px;right:10px;bottom:10px;background:rgba(2,16,26,.94);border:1px solid #19d3e6;border-radius:12px;padding:10px 14px;color:#d8f6fa;font-size:14px;line-height:1.5;max-height:55%;overflow:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch");wrap.append(panel);
+  const top=el("position:absolute;left:80px;right:10px;top:8px;display:flex;flex-wrap:wrap;gap:6px;max-height:22%;overflow:auto");wrap.append(top);
+  const panel=el("flex:none;margin:0 10px 10px;background:rgba(2,16,26,.94);border:1px solid #19d3e6;border-radius:12px;padding:10px 14px;color:#d8f6fa;font-size:14px;line-height:1.5;max-height:32%;overflow:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch");wrap.append(panel);
   viewShow(stack.map(s=>s.title).join(" › ")+" · 3D",wrap,null);
   const R=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});R.setPixelRatio(Math.min(devicePixelRatio,2));
   const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(45,1,.05,100);cam.position.set(1.6,1,4.4);
   const ctl=new OrbitControls(cam,cv);ctl.enableDamping=true;ctl.enablePan=false;ctl.minDistance=.6;ctl.maxDistance=10;ctl.autoRotate=true;ctl.autoRotateSpeed=1.2;ctl.addEventListener("start",()=>{ctl.autoRotate=false;goal=null});
-  const fit=()=>{const w=wrap.clientWidth||300,h=wrap.clientHeight||300;R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();};new ResizeObserver(fit).observe(wrap);fit();
+  const fit=()=>{const w=cv.clientWidth||300,h=cv.clientHeight||300;R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();};new ResizeObserver(fit).observe(cv);fit();
   const G=new THREE.Group();scene.add(G);const meshes=[];
   const skin=c=>new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,uniforms:{c:{value:new THREE.Color(c)},k:{value:.7},b:{value:.08},w:{value:0}},
    vertexShader:"varying vec3 n,v;void main(){vec4 p=modelViewMatrix*vec4(position,1.);n=normalize(normalMatrix*normal);v=-p.xyz;gl_Position=projectionMatrix*p;}",
