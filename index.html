@@ -91,7 +91,8 @@ body:not(.started) #out,body:not(.started) #bar{display:none}
 <div id="vp"><div class="box" style="padding:20px;width:min(94%,440px);max-height:90vh;overflow:auto;display:flex;flex-direction:column;gap:10px">
 <b class="mono" style="color:#8ff3ff">VOICE SETTINGS</b>
 <label>기본 음성</label><select id="vsel"></select>
-<label>음량 <span id="vvolv"></span></label><input id="vvol" type="range" min="0" max="1" step="0.05">
+<label>음성(목소리) <span id="vvolv"></span></label><input id="vvol" type="range" min="0" max="1" step="0.05">
+<label>기본 소리(음악·알림) <span id="svolv"></span></label><input id="svol" type="range" min="0" max="1" step="0.05">
 <small>아이패드에서는 음량 막대가 적용되지 않을 수 있어요. 0(음소거)은 항상 조용합니다.</small>
 <label>속도</label><input id="vrate" type="range" min="0.6" max="1.6" step="0.05">
 <label>높낮이</label><input id="vpitch" type="range" min="0.5" max="1.6" step="0.05">
@@ -126,6 +127,8 @@ function ld(k,d){try{return JSON.parse(localStorage.getItem(k))||d}catch{return 
 function sv(){try{localStorage.setItem("miyoe_hist",JSON.stringify(history.slice(-40)));localStorage.setItem("miyoe_logs",JSON.stringify(logs.slice(-200)))}catch{}}
 let API="",lang=localStorage.getItem("miyoe_lang")||"ko",micOn=false,rec=null,camOn=false,stream=null,hand=null,history=ld("miyoe_hist",[]),busy=false,gHold=0,gCool=0,logs=ld("miyoe_logs",[]);
 let vs=ld("miyoe_vs",{}),EL="",PW="";const au=new Audio();au.playsInline=true;
+let AC=null,GN=null;
+function initGain(){try{if(!GN){const c=new(window.AudioContext||window.webkitAudioContext)(),g=c.createGain();c.createMediaElementSource(au).connect(g);g.connect(c.destination);AC=c;GN=g;au.volume=1;GN.gain.value=vs.snd??0.6;}if(AC.state!=="running")AC.resume();}catch{}}
 const LANGS={ko:{rec:"ko-KR",n:"한국어"},en:{rec:"en-US",n:"English"},zh:{rec:"zh-CN",n:"中文(普通话)"},ja:{rec:"ja-JP",n:"日本語"},es:{rec:"es-ES",n:"Español"},fr:{rec:"fr-FR",n:"Français"}};
 const PKEY="45GgZeTW5qFtguQhpQf2xwOG";let PROXY="https://miyoe.gwonu0309.workers.dev";try{const v=localStorage.getItem("miyoe_proxy");if(v!==null)PROXY=v}catch{}
 const SITES={덕덕고:"https://html.duckduckgo.com/html/",빙:"https://www.bing.com",클로드:"https://claude.ai",메가스터디:"https://www.megastudy.net",메가:"https://www.megastudy.net",claude:"https://claude.ai",구글:"https://www.google.com",유튜브:"https://www.youtube.com",깃허브:"https://github.com",깃헙:"https://github.com",네이버:"https://www.naver.com",제미나이:"https://gemini.google.com",스포티파이:"https://open.spotify.com",위키:"https://ko.m.wikipedia.org",위키피디아:"https://ko.m.wikipedia.org",지도:"https://www.openstreetmap.org/export/embed.html?bbox=126.76,37.43,127.18,37.70&layer=mapnik",지메일:"https://mail.google.com",챗지피티:"https://chatgpt.com"};
@@ -176,7 +179,7 @@ function sb_(t){if(!("speechSynthesis" in window))return;speechSynthesis.cancel(
  u.onstart=()=>{state("SPEAKING");if(rec)try{rec.stop()}catch{}};u.onend=u.onerror=()=>{mute=Date.now()+1200;state(micOn?"LISTENING":"STANDBY");setTimeout(kick,1300);};speechSynthesis.speak(u);}
 const vol=()=>vs.vol??0.6;
 const snd=()=>vs.snd??0.6;
-function setSnd(v){vs.snd=Math.round(Math.max(0,Math.min(1,v))*100)/100;au.volume=vs.snd;vsave();}
+function setSnd(v){vs.snd=Math.round(Math.max(0,Math.min(1,v))*100)/100;if(GN)GN.gain.value=vs.snd;else au.volume=vs.snd;vsave();}
 function setVol(v){vs.vol=Math.round(Math.max(0,Math.min(1,v))*100)/100;if(!vs.vol&&window.speechSynthesis)speechSynthesis.cancel();vsave();}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -447,7 +450,7 @@ const idbDo=async(m,k,v)=>{const db=await idb;if(!db)return null;
 let FL=[],curSong="";const musicOn=()=>!!curSong&&!au.paused&&!au.ended;const isAud=n=>/\.(mp3|m4a|wav|flac|aac|ogg|opus)$/i.test(n);
 idbDo("all").then(r=>FL=r||[]);au.onended=()=>songStep(1);
 const audioMode=t=>{try{if(navigator.audioSession)navigator.audioSession.type=t}catch{}};
-au.onplay=()=>{if(!curSong)return;if(rec)try{rec.abort()}catch{}audioMode("playback");};
+au.onplay=()=>{if(!curSong)return;initGain();if(rec)try{rec.abort()}catch{}audioMode("playback");};
 au.onpause=()=>{if(!curSong)return;audioMode("auto");setTimeout(()=>kick(),600);};
 async function addFiles(fs){let ok=0;for(const f of fs){try{if(await idbDo("put",f.name,f))ok++}catch{}}FL=await idbDo("all")||[];fileCard();say(ok?ok+"개 파일을 저장했습니다.":"파일을 저장하지 못했습니다. 저장 공간이나 브라우저 설정을 확인해 주세요.");}
 addEventListener("dragover",e=>e.preventDefault());
@@ -628,10 +631,11 @@ function openUrl(title,u,emb,direct){
  say(title+"은(는) 박스 안에 넣을 수 없어서 열기 버튼을 만들어 두었습니다.");}
 $("vc").onclick=viewClose;
 const vp=$("vp");
-function vsave(){localStorage.setItem("miyoe_vs",JSON.stringify(vs));$("vbadge").textContent="VOICE: "+(vs.my&&vs.vid?"MY VOICE":"BASIC");au.muted=snd()===0;$("vvol").value=vol();$("vvolv").textContent=Math.round(vol()*100);}
+function vsave(){localStorage.setItem("miyoe_vs",JSON.stringify(vs));$("vbadge").textContent="VOICE: "+(vs.my&&vs.vid?"MY VOICE":"BASIC");au.muted=snd()===0;$("svol").value=snd();$("svolv").textContent=Math.round(snd()*100);$("vvol").value=vol();$("vvolv").textContent=Math.round(vol()*100);}
 function vfill(){const sel=$("vsel");sel.innerHTML="";const pre=LANGS[lang].rec.slice(0,2);speechSynthesis.getVoices().filter(v=>v.lang.toLowerCase().startsWith(pre)).forEach(v=>{const o=document.createElement("option");o.value=o.textContent=v.name;if(v.name===vs.voice)o.selected=true;sel.append(o);});}
 function vopen(){vfill();$("vrate").value=vs.rate||1;$("vpitch").value=vs.pitch||1;$("vstat").textContent="";vp.style.display="flex";}
 vsave();au.volume=snd();
+$("svol").oninput=e=>setSnd(+e.target.value);
 $("vvol").oninput=e=>setVol(+e.target.value);
 $("vbadge").onclick=vopen;$("vclose").onclick=()=>{vp.style.display="none";};
 $("vsel").onchange=e=>{vs.voice=e.target.value;vsave();};
@@ -641,7 +645,7 @@ $("vtest").onclick=()=>speak_(lang==="ko"?"안녕하세요. 미여애입니다. 
 $("vreset").onclick=()=>{vs={vid:vs.vid,vol:vs.vol,snd:vs.snd};vsave();vopen();$("vstat").textContent="기본 목소리로 되돌렸습니다.";};
 $("send").onclick=()=>{const v=$("cmd").value.trim();if(v){$("cmd").value="";handle(v);}};
 $("cmd").onkeydown=e=>{if(e.key==="Enter")$("send").click();};
-$("start").onclick=()=>{document.body.classList.add("started");$("start").style.display="none";speechSynthesis.speak(new SpeechSynthesisUtterance(""));au.src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";au.play().catch(()=>{});say("미여애 시스템 가동. 무엇을 도와드릴까요?");micStart();};
+$("start").onclick=()=>{initGain();document.body.classList.add("started");$("start").style.display="none";speechSynthesis.speak(new SpeechSynthesisUtterance(""));au.src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";au.play().catch(()=>{});say("미여애 시스템 가동. 무엇을 도와드릴까요?");micStart();};
 </script>
 </body>
 </html>
